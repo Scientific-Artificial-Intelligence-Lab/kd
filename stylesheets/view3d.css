@@ -1,0 +1,99 @@
+/* The 3-D figures (javascripts/view3d/). The stage has a fixed shape, and the
+   canvas covers the still picture in it, so nothing moves when a figure starts. */
+.kd-view {
+  /* The roles of KD's figures (kd.viz.style): observed, discovered, context. */
+  --kd-view-observed: #139d96;
+  --kd-view-discovered: #c9583f;
+  --kd-view-context: #898781;
+  --kd-view-ground: #ffffff;
+  --kd-view-ink: #0b0b0b;
+  --kd-view-ink-2: #52514e;
+  --kd-view-axis: #a5a49b;
+  --kd-view-grid: #e7e6df;
+}
+[data-md-color-scheme="slate"] .kd-view {
+  --kd-view-ground: #1c1730;
+  --kd-view-ink: #f0eef7;
+  --kd-view-ink-2: #b9b5c9;
+  --kd-view-axis: #7d7893;
+  --kd-view-grid: #342e4a;
+}
+/* The KdV surface: the signed-field colours of KD's figures (kd.viz.style), evenly
+   spaced over the range, with zero in the middle. The legend draws the same list;
+   its two numbers are page text. A line over such a field is near black. */
+.kd-view[data-kd-view="kdv"] {
+  --kd-view-ramp: #295494, #3064a9, #3673be, #4284d0, #4e96e2, #65a7ea, #7db8f2, #9ac8f6, #b7d9f9, #d7e8f8, #f7f7f7, #faded2, #fdc5ad, #faad92, #f79476, #ee7c60, #e4644a, #d1533f, #bf4335, #a9372f, #932b29;
+  --kd-view-range: -2.31 2.31;
+  --kd-view-discovered: #0b0b0b;
+}
+[data-md-color-scheme="slate"] .kd-view[data-kd-view="kdv"] .kd-view__key svg { background: #dddbe4; }
+.md-typeset .kd-view { text-align: left; container-type: inline-size; }
+.kd-view__stage {
+  position: relative;
+  aspect-ratio: var(--kd-view-shape, 1.6);
+  overflow: hidden;
+  border-radius: .4rem;
+  background: var(--kd-view-ground);
+}
+.md-typeset .kd-view__still img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 0; object-fit: contain; }
+.kd-view__still--dark { display: none; }
+[data-md-color-scheme="slate"] .kd-view__still--dark { display: inline; }
+[data-md-color-scheme="slate"] .kd-view__still--light { display: none; }
+.kd-view__canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+.kd-view__canvas:active { cursor: grabbing; }
+.kd-view:not(.is-live) .kd-view__stage > :not(.kd-view__still),
+.kd-view:not(.is-live) .kd-view__controls > * { visibility: hidden !important; }
+.kd-view.is-live .kd-view__still { opacity: 0; }
+.kd-view__stage:focus-visible { outline: 2px solid var(--kd-focus); outline-offset: 2px; }
+
+.kd-view__tick, .kd-view__name { position: absolute; top: 0; left: 0; pointer-events: none; white-space: nowrap; line-height: 1.2; color: var(--kd-view-ink-2); }
+.kd-view__tick { font-size: 13px; font-variant-numeric: tabular-nums; }
+.kd-view__name, .kd-view__bar i, .kd-view figcaption i { font-family: KaTeX_Math, "Times New Roman", serif; font-style: italic; }
+.kd-view__name { font-size: 18px; color: var(--kd-view-ink); }
+.kd-view__hint { position: absolute; top: .4rem; right: .6rem; font-size: 13px; color: var(--kd-view-ink-2); pointer-events: none; }
+button.kd-view__hint { pointer-events: auto; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+
+/* Legend and time control. The control has its room before it is there. When they do
+   not fit in one row, the last entry of the legend, which is the longest, goes under
+   the others and the control. */
+.kd-view__bar { display: flex; flex-wrap: wrap; align-items: center; gap: .1rem 1.3rem; margin-top: .4rem; font-size: 14px; line-height: 1.5rem; color: var(--md-default-fg-color); }
+.kd-view__key { display: flex; align-items: center; gap: .5em; }
+.kd-view__key svg { flex: none; }
+.kd-view__key .katex { font-size: 1.08em; }
+.kd-view__ramp { width: 80px; height: 10px; background: linear-gradient(90deg, var(--kd-view-ramp)); }
+.kd-view__controls { display: flex; align-items: center; gap: .6rem; flex: none; width: 18.5em; height: 1.5rem; margin-left: auto; }
+.kd-view__controls button { min-width: 6.4em; padding: 0 .6em; line-height: 1.35rem; border: 1px solid var(--kd-view-axis); border-radius: .2rem; cursor: pointer; color: inherit; }
+.kd-view__controls button:hover { border-color: currentcolor; }
+.kd-view__controls output { min-width: 4em; font-variant-numeric: tabular-nums; }
+.kd-view__controls :focus-visible, button.kd-view__hint:focus-visible { outline: 2px solid var(--kd-focus); outline-offset: 2px; }
+@container (max-width: 960px) {
+  .kd-view__controls { order: 1; }
+  .kd-view__key:nth-last-child(2) { order: 2; }
+}
+@container (max-width: 480px) {
+  .kd-view__bar { font-size: 13px; }
+  .kd-view__controls { order: 3; width: 100%; }
+}
+/* The small figure of the home page: one row, and a button without a slider. */
+.md-typeset .kd-view--small { max-width: 36rem; margin: 1rem 0 0; }
+.kd-view--small .kd-view__bar { gap: .1rem .9rem; font-size: 13px; }
+.kd-view--small .kd-view__key { order: 0; }
+.kd-view--small .kd-view__ramp { width: 56px; }
+.kd-view--small .kd-view__controls { order: 0; width: 28px; }
+.kd-view--small .kd-view__controls button { display: grid; place-items: center; min-width: 0; width: 28px; height: 24px; padding: 0; }
+.kd-view--small .kd-view__controls path { fill: currentcolor; }
+/* A thin line and a round mark, in the colours of the axes. */
+.kd-view__controls input { flex: 1 1 4rem; min-width: 4rem; width: 4rem; height: 1.2rem; margin: 0; background: none; appearance: none; cursor: pointer; }
+.kd-view__controls input::-webkit-slider-runnable-track { height: 2px; background: var(--kd-view-axis); }
+.kd-view__controls input::-moz-range-track { height: 2px; background: var(--kd-view-axis); }
+.kd-view__controls input::-webkit-slider-thumb { width: 13px; height: 13px; margin-top: -5.5px; border: 0; border-radius: 50%; appearance: none; background: var(--kd-view-ink-2); }
+.kd-view__controls input::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--kd-view-ink-2); }
+
+@media (max-width: 650px) {
+  .kd-view__stage { aspect-ratio: var(--kd-view-shape-narrow, 1.1); }
+  .kd-view__tick { font-size: 12px; }
+}
+@media print {
+  .kd-view.is-live .kd-view__still { opacity: 1; }
+  .kd-view__stage > :not(.kd-view__still), .kd-view__controls { display: none !important; }
+}

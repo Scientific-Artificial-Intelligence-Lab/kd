@@ -55,11 +55,13 @@
     
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../stylesheets/kd.css?v=2d7b393f">
+      <link rel="stylesheet" href="../../stylesheets/kd.css?v=23c630c7">
     
       <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d820d55c">
     
       <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
+    
+      <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
@@ -3171,12 +3173,26 @@ with Gaussian noise of 1 % of each state's standard deviation.</p>
 \end{aligned}
 \]</div>
 <p>True equations: <span class="arithmatex">\(\dot x = -10\,x + 10\,y\)</span>, <span class="arithmatex">\(\dot y = 28\,x - x\,z - y\)</span>, <span class="arithmatex">\(\dot z = x\,y - 2.667\,z\)</span></p>
-<figure class="kd-figure" markdown="0">
-  <video controls autoplay loop muted playsinline preload="metadata" poster="../assets/lorenz-poster.png" style="display:block;width:100%;height:auto;border-radius:.4rem">
-    <source src="../assets/lorenz.mp4" type="video/mp4">
-  </video>
-  <figcaption>The four trajectories in state space, observed (grey) and integrated from the recovered equations (terracotta), drawn up to the time in the title; dots mark the first samples. On a chaotic attractor nearby trajectories separate exponentially, so after the window of the next figure the integrated trajectories leave the observed ones and continue on the same attractor; the true equations integrated from the same noisy samples separate in the same way, as the forward errors in the table show.</figcaption>
+<figure class="kd-figure kd-view" data-kd-view="lorenz" data-kd-label="Lorenz trajectories in three dimensions" style="--kd-view-shape: 1.4" markdown="0">
+<div class="kd-view__stage">
+<picture class="kd-view__still kd-view__still--light">
+<source media="(max-width: 650px)" srcset="../../images/view3d/lorenz-narrow.webp">
+<img src="../../images/view3d/lorenz.webp" loading="lazy" alt="The four noisy Lorenz trajectories in state space, tracing the two lobes of the attractor. The trajectory of the recovered equations follows the samples of trajectory 3 through both lobes.">
+</picture>
+<picture class="kd-view__still kd-view__still--dark" aria-hidden="true">
+<source media="(max-width: 650px)" srcset="../../images/view3d/lorenz-narrow-dark.webp">
+<img src="../../images/view3d/lorenz-dark.webp" loading="lazy" alt="">
+</picture>
+</div>
+<div class="kd-view__bar">
+<span class="kd-view__key"><svg width="26" height="10" aria-hidden="true"><path d="M0 5h26" stroke="var(--kd-view-context)"/></svg> Four observed trajectories</span>
+<span class="kd-view__key"><svg width="26" height="10" aria-hidden="true"><g fill="var(--kd-view-observed)"><circle cx="3" cy="5" r="2.2"/><circle cx="10" cy="5" r="2.2"/><circle cx="17" cy="5" r="2.2"/><circle cx="24" cy="5" r="2.2"/></g></svg> Trajectory 3</span>
+<span class="kd-view__key"><svg width="26" height="10" aria-hidden="true"><path d="M0 5h26" stroke="var(--kd-view-discovered)" stroke-width="2"/></svg> Recovered equations, integrated from its first sample</span>
+<div class="kd-view__controls"></div>
+</div>
+<figcaption>The four trajectories in state space, with their noise. The recovered equations are integrated from the first sample of trajectory 3 (black dot) and drawn with its samples up to t = 3.9. The <a href="../assets/lorenz.mp4">movie</a> (MP4) shows all four trajectories and their integrated counterparts over the whole interval.</figcaption>
 </figure>
+<script type="module" src="../../javascripts/view3d/lorenz.js"></script>
 
 <h2 id="forward-integration">Forward integration</h2>
 <p><code>kd.data.generate_ode_trajectories("chaotic")</code> integrates the Lorenz system with
@@ -3190,11 +3206,10 @@ three laws together from each trajectory's first noisy sample.</p>
   <figcaption>The three states of trajectory 2 against time, observed (solid) and integrated from the recovered equations (dashed), up to the end of the window given in the table. The errors of each trajectory over the full interval are in the run record.</figcaption>
 </figure>
 
-<figure class="kd-figure" markdown="0">
-  <img src="../assets/lorenz-cover.png" alt="The Lorenz attractor traced by the four trajectories, observed and integrated">
-  <figcaption>The complete trajectories over the whole interval: the observed samples, with their noise, and the integrated laws trace the same two-lobed attractor.</figcaption>
-</figure>
-
+<p>Nearby trajectories of a chaotic system separate exponentially. Later in the interval
+each integrated trajectory therefore leaves the observed one and continues on the same
+attractor. The true equations, integrated from the same noisy samples, separate in the
+same way, as the forward errors in the table show.</p>
 <h2 id="run-settings">Run settings</h2>
 <p>Forward errors are relative L2 errors over states and times, integrated from each trajectory's first noisy sample.</p>
 <table>
@@ -3252,7 +3267,7 @@ three laws together from each trajectory's first noisy sample.</p>
 <h2 id="script">Script</h2>
 <p><code>examples/gallery/lorenz.py</code> in the KD repository builds the noisy trajectories, fits
 the networks and the three laws with the seed given on the command line, integrates
-them, draws all three figures and the reports, and writes the run record that the table
+them, draws the figures, the movie and the reports, and writes the run record that the table
 above is generated from. The Command row of the table gives the exact command of this
 run.</p>
 

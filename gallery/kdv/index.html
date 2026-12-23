@@ -55,11 +55,13 @@
     
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../stylesheets/kd.css?v=2d7b393f">
+      <link rel="stylesheet" href="../../stylesheets/kd.css?v=23c630c7">
     
       <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d820d55c">
     
       <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
+    
+      <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
@@ -3167,19 +3169,32 @@ with KD, with its default settings and finite-difference derivatives.</p>
 u_t = -1.000\,u\,u_{x} - 0.002500\,u_{xxx}
 \]</div>
 <p>True equation: <span class="arithmatex">\(u_t = -u\,u_{x} - 0.0025\,u_{xxx}\)</span></p>
-<figure class="kd-figure" markdown="0">
-  <video controls autoplay loop muted playsinline preload="metadata" poster="../assets/kdv-poster.png" style="display:block;width:100%;height:auto;border-radius:.4rem">
-    <source src="../assets/kdv.mp4" type="video/mp4">
-  </video>
-  <figcaption>The profile of u over time, observed (solid) and integrated from the recovered equation (dashed). The movie shows an evenly spaced subset of the recorded time steps with both ends included; the y range is taken from the observed field and stays fixed for the whole movie.</figcaption>
+<figure class="kd-figure kd-view" data-kd-view="kdv" data-kd-label="KdV field in three dimensions" markdown="0">
+<div class="kd-view__stage">
+<picture class="kd-view__still kd-view__still--light">
+<source media="(max-width: 650px)" srcset="../../images/view3d/kdv-narrow.webp">
+<img src="../../images/view3d/kdv.webp" loading="lazy" alt="The KdV field u(x, t) as a surface over x and t. The cosine at t = 0 steepens and splits into three solitary waves by t = 1. The profiles of the recovered equation lie on the surface.">
+</picture>
+<picture class="kd-view__still kd-view__still--dark" aria-hidden="true">
+<source media="(max-width: 650px)" srcset="../../images/view3d/kdv-narrow-dark.webp">
+<img src="../../images/view3d/kdv-dark.webp" loading="lazy" alt="">
+</picture>
+</div>
+<div class="kd-view__bar">
+<span class="kd-view__key"><span>Observed <i>u</i></span> −2.3 <span class="kd-view__ramp"></span> 2.3</span>
+<span class="kd-view__key"><svg width="26" height="10" aria-hidden="true"><path d="M0 5h26" stroke="var(--kd-view-discovered)" stroke-width="2"/></svg> <span>Recovered equation, integrated from <i>t</i> = 0</span></span>
+<div class="kd-view__controls"></div>
+</div>
+<figcaption>The observed field, 256 × 201 values, as a surface coloured by u. The lines are profiles of the recovered equation, integrated from the observed profile at t = 0, at eleven evenly spaced times. The <a href="../assets/kdv.mp4">movie</a> (MP4) shows the observed and the integrated profile over time.</figcaption>
 </figure>
+<script type="module" src="../../javascripts/view3d/kdv.js"></script>
 
 <h2 id="forward-integration">Forward integration</h2>
 <p>The dataset starts from a cosine profile on a periodic domain; the nonlinear term
 steepens it until it breaks into a train of solitary waves that travel at
 different speeds. The recovered equation was integrated forward from the first
-time slice with KD's integrator over the whole record, so the movie and the
-figure compare a prediction made from the initial profile alone with the observed
+time slice with KD's integrator over the whole record, so the surface and
+the figure compare a prediction made from the initial profile alone with the observed
 field.</p>
 <figure class="kd-figure" markdown="0">
   <img src="../assets/kdv-cover.png" alt="Profiles of u at eight times, stacked with a vertical offset, observed and integrated from the recovered equation">

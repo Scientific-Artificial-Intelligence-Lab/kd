@@ -53,11 +53,13 @@
     
       <link rel="stylesheet" href="assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="stylesheets/kd.css?v=2d7b393f">
+      <link rel="stylesheet" href="stylesheets/kd.css?v=23c630c7">
     
       <link rel="stylesheet" href="stylesheets/ui-demo.css?v=d820d55c">
     
       <link rel="stylesheet" href="stylesheets/site-layout.css?v=e3c5bd8d">
+    
+      <link rel="stylesheet" href="stylesheets/view3d.css?v=74ae709e">
     
       <link rel="stylesheet" href="javascripts/katex/katex.min.css">
     
@@ -3318,6 +3320,24 @@ result analysis through a Python API and a local browser interface.</p>
   <a class="kd-btn kd-btn--ghost" href="examples/">Tutorials</a>
   <a class="kd-btn kd-btn--ghost" href="documentation/">Documentation</a>
 </div>
+<figure class="kd-figure kd-view kd-view--small" data-kd-label="KdV field in three dimensions" data-kd-view="kdv" style="--kd-view-shape: 1.78">
+<div class="kd-view__stage">
+<picture class="kd-view__still kd-view__still--light">
+<source media="(max-width: 650px)" srcset="images/view3d/kdv-narrow.webp">
+<img src="images/view3d/home.webp" loading="lazy" alt="The KdV field u(x, t) as a surface over x and t. The cosine at t = 0 steepens and splits into three solitary waves by t = 1. The profiles of the recovered equation lie on the surface.">
+</picture>
+<picture class="kd-view__still kd-view__still--dark" aria-hidden="true">
+<source media="(max-width: 650px)" srcset="images/view3d/kdv-narrow-dark.webp">
+<img src="images/view3d/home-dark.webp" loading="lazy" alt="">
+</picture>
+</div>
+<div class="kd-view__bar">
+<span class="kd-view__key"><span>Observed <i>u</i></span> −2.3 <span class="kd-view__ramp"></span> 2.3</span>
+<span class="kd-view__key"><svg width="26" height="10" aria-hidden="true"><path d="M0 5h26" stroke="var(--kd-view-discovered)" stroke-width="2"/></svg> <span>Recovered \(u_t = -u\,u_x - 0.0025\,u_{xxx}\)</span></span>
+<div class="kd-view__controls"></div>
+</div>
+</figure>
+<script src="javascripts/view3d/kdv.js" type="module"></script>
 </div>
 <div class="kd-home-code">
 <h2 id="quick-start">Quick start</h2>

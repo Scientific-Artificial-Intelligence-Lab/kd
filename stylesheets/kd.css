@@ -191,7 +191,7 @@ body, .md-typeset {
   inset: auto 0 0 0;
   height: 3px;
   background: linear-gradient(90deg,
-    #440154 0%, #3b528b 26%, #21918c 52%, #5ec962 78%, #fde725 100%);
+    #295494 0%, #65a6ea 26%, #f7f7f7 50%, #ed7b5f 74%, #932b29 100%);
 }
 
 .kd-hero::before {
@@ -831,6 +831,19 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
 .kd-api table:not([class]) td:first-child,
 .kd-api table:not([class]) th:first-child { width: 50%; }
 .kd-api table:not([class]) td:first-child { overflow-x: auto; }
+
+/* ---------- dataset catalog -------------------------------------------- */
+/* One small picture of the field per row, at half its pixel size. */
+.md-typeset .kd-datasets table:not([class]) :is(th, td) {
+  min-width: 0;
+  padding-inline: .6rem;
+  vertical-align: middle;
+}
+.md-typeset .kd-datasets td:first-child { padding-block: .3rem; }
+.md-typeset .kd-datasets td:nth-child(2) code { word-break: normal; }
+.md-typeset .kd-datasets table:not([class]) td:nth-child(3) { min-width: 9.8rem; }
+.md-typeset .kd-datasets td:nth-child(4) { white-space: nowrap; }
+.md-typeset .kd-datasets img { display: block; width: 5.6rem; max-width: none; }
 
 .kd-flow { margin: 1.5rem 0 2rem; }
 

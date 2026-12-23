@@ -55,11 +55,13 @@
     
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../stylesheets/kd.css?v=2d7b393f">
+      <link rel="stylesheet" href="../../stylesheets/kd.css?v=23c630c7">
     
       <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d820d55c">
     
       <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
+    
+      <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
@@ -3214,9 +3216,13 @@ cached.</p>
 <p>For the shape requirements and the left-hand-side spec, see
 <a href="../shape/">data requirements</a>.</p>
 <h2 id="dataset-catalog">Dataset catalog</h2>
+<p>In the pictures time runs to the right and <em>x</em> runs upwards. A dataset in two space dimensions is
+shown in the (<em>x</em>, <em>y</em>) plane, at its middle time if it has one.</p>
+<div class="kd-datasets">
 <table>
 <thead>
 <tr>
+<th>Field</th>
 <th>Dataset</th>
 <th>Equation</th>
 <th>Axes</th>
@@ -3227,144 +3233,162 @@ cached.</p>
 </thead>
 <tbody>
 <tr>
+<td><img alt="The allen-cahn field" src="../../images/datasets/allen-cahn.png" /></td>
 <td><code>allen-cahn</code></td>
-<td><code>u_t = 0.003 * u_xx + u - u^3</code></td>
+<td><span class="arithmatex">\(u_t = 0.003\,u_{xx} +u -u^3\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The burgers field" src="../../images/datasets/burgers.png" /></td>
 <td><code>burgers</code></td>
-<td><code>u_t = -u * u_x + 0.1 * u_xx</code></td>
+<td><span class="arithmatex">\(u_t = -u\,u_x +0.1\,u_{xx}\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>SGA-PDE benchmark data (Chen et al. 2022)</td>
 </tr>
 <tr>
+<td><img alt="The burgers-2d field" src="../../images/datasets/burgers-2d.png" /></td>
 <td><code>burgers-2d</code></td>
-<td><code>u_t = -u*u_x - u*u_y + 0.01*u_xx + 0.01*u_yy</code></td>
+<td><span class="arithmatex">\(u_t = -u\,u_x -u\,u_y +0.01\,u_{xx} +0.01\,u_{yy}\)</span></td>
 <td><code>x</code>, <code>y</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The chafee-infante field" src="../../images/datasets/chafee-infante.png" /></td>
 <td><code>chafee-infante</code></td>
-<td><code>u_t = u_xx - u + u^3</code></td>
+<td><span class="arithmatex">\(u_t = u_{xx} -u +u^3\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>SGA-PDE benchmark data (Chen et al. 2022)</td>
 </tr>
 <tr>
+<td><img alt="The convection-diffusion field" src="../../images/datasets/convection-diffusion.png" /></td>
 <td><code>convection-diffusion</code></td>
-<td><code>u_t = -u_x + 0.25 * u_xx</code></td>
+<td><span class="arithmatex">\(u_t = -u_x +0.25\,u_{xx}\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The eq-6-2-12 field" src="../../images/datasets/eq-6-2-12.png" /></td>
 <td><code>eq-6-2-12</code></td>
-<td><code>u_t = -0.1*u_x_t - 0.1*u_x</code></td>
+<td><span class="arithmatex">\(u_t = -0.1\,u_{xt} -0.1\,u_x\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The eqgpt-laplacian-eitech field" src="../../images/datasets/eqgpt-laplacian-eitech.png" /></td>
 <td><code>eqgpt-laplacian-eitech</code></td>
-<td><code>u_xx + u_yy + 1 = 0</code></td>
+<td><span class="arithmatex">\(u_{xx} + u_{yy} + 1 = 0\)</span></td>
 <td><code>x</code>, <code>y</code></td>
 <td>none (steady problem)</td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The eqgpt-laplacian-smile field" src="../../images/datasets/eqgpt-laplacian-smile.png" /></td>
 <td><code>eqgpt-laplacian-smile</code></td>
-<td><code>u_xx + u_yy = 0</code></td>
+<td><span class="arithmatex">\(u_{xx} + u_{yy} = 0\)</span></td>
 <td><code>x</code>, <code>y</code></td>
 <td>none (steady problem)</td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The eqgpt-poisson-disk field" src="../../images/datasets/eqgpt-poisson-disk.png" /></td>
 <td><code>eqgpt-poisson-disk</code></td>
-<td><code>u_xx + u_yy = 0</code></td>
+<td><span class="arithmatex">\(u_{xx} + u_{yy} = 0\)</span></td>
 <td><code>x</code>, <code>y</code></td>
 <td>none (steady problem)</td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The kdv field" src="../../images/datasets/kdv.png" /></td>
 <td><code>kdv</code></td>
-<td><code>u_t = -u * u_x - 0.0025 * u_xxx</code></td>
+<td><span class="arithmatex">\(u_t = -u\,u_x -0.0025\,u_{xxx}\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>SGA-PDE benchmark data (Chen et al. 2022)</td>
 </tr>
 <tr>
+<td><img alt="The klein-gordon field" src="../../images/datasets/klein-gordon.png" /></td>
 <td><code>klein-gordon</code></td>
-<td><code>u_tt = 0.5 * u_xx - 5 * u</code></td>
+<td><span class="arithmatex">\(u_{tt} = 0.5\,u_{xx} -5\,u\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_tt</code></td>
 <td>bundled</td>
 <td>EqGPT benchmark data (Xu et al. 2025)</td>
 </tr>
 <tr>
+<td><img alt="The llm4ed-fisher field" src="../../images/datasets/llm4ed-fisher.png" /></td>
 <td><code>llm4ed-fisher</code></td>
-<td><code>u_t = 0.02*u_xx + 10*u*(1-u)</code></td>
+<td><span class="arithmatex">\(u_t = 0.02\,u_{xx} +10\,u -10\,u^2\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>downloaded on first use</td>
 <td>LLM4ED benchmark data (Du et al. 2024)</td>
 </tr>
 <tr>
+<td><img alt="The llm4ed-fisher-nonlinear field" src="../../images/datasets/llm4ed-fisher-nonlinear.png" /></td>
 <td><code>llm4ed-fisher-nonlinear</code></td>
-<td><code>u_t = 0.02*(u*u_xx + u_x^2) + 10*u*(1-u)</code></td>
+<td><span class="arithmatex">\(u_t = 0.02\,u\,u_{xx} +0.02\,u_x^2 +10\,u -10\,u^2\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>downloaded on first use</td>
 <td>LLM4ED benchmark data (Du et al. 2024)</td>
 </tr>
 <tr>
+<td><img alt="The llm4ed-heat field" src="../../images/datasets/llm4ed-heat.png" /></td>
 <td><code>llm4ed-heat</code></td>
-<td><code>u_t = 0.05*u_xx</code></td>
+<td><span class="arithmatex">\(u_t = 0.05\,u_{xx}\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>downloaded on first use</td>
 <td>Heat case; coefficient fitted from the data</td>
 </tr>
 <tr>
+<td><img alt="The pde-compound field" src="../../images/datasets/pde-compound.png" /></td>
 <td><code>pde-compound</code></td>
-<td><code>u_t = u * u_xx + u_x^2</code></td>
+<td><span class="arithmatex">\(u_t = u\,u_{xx} +u_x^2\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>SGA-PDE benchmark data (Chen et al. 2022)</td>
 </tr>
 <tr>
+<td><img alt="The pde-divide field" src="../../images/datasets/pde-divide.png" /></td>
 <td><code>pde-divide</code></td>
-<td><code>u_t = -u_x / x + 0.25 * u_xx</code></td>
+<td><span class="arithmatex">\(u_t = -\dfrac{u_x}{x} +0.25\,u_{xx}\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>SGA-PDE benchmark data (Chen et al. 2022)</td>
 </tr>
 <tr>
+<td><img alt="The variable-diffusion-smooth field" src="../../images/datasets/variable-diffusion-smooth.png" /></td>
 <td><code>variable-diffusion-smooth</code></td>
-<td><code>u_t = diff_x(mul(K, u_x))</code></td>
+<td><span class="arithmatex">\(u_t = (K\,u_x)_x\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_t</code></td>
 <td>bundled</td>
 <td>Generated by KD</td>
 </tr>
 <tr>
+<td><img alt="The wave field" src="../../images/datasets/wave.png" /></td>
 <td><code>wave</code></td>
-<td><code>u_tt = u_xx</code></td>
+<td><span class="arithmatex">\(u_{tt} = u_{xx}\)</span></td>
 <td><code>x</code>, <code>t</code></td>
 <td><code>u_tt</code></td>
 <td>bundled</td>
@@ -3372,6 +3396,9 @@ cached.</p>
 </tr>
 </tbody>
 </table>
+</div>
+<p>In <code>variable-diffusion-smooth</code>, <em>K</em> is a known conductivity, <span class="arithmatex">\(K = 1 + 0.5\,\sin(2\pi x)\)</span>, which the
+dataset holds as a second field.</p>
 <h2 id="real-world-measurements">Real-world measurements</h2>
 <p>Two datasets of laboratory measurements ship alongside the benchmarks. Both are tables of
 observations rather than fields on a regular grid, so they load as <code>kd.TabularDataset</code> and are not
