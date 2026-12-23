@@ -25,20 +25,17 @@
      sidebar follow the reader's scheme instead of staying dark under both.
      The dark values are unchanged, they moved to the ``slate`` block below.
 
-     Two grounds, both derived from the viridis ramp the field figures are
-     drawn in: the band sweeps plum to teal at the saturation of tinted paper,
-     the run card is white on top of it. Every ink below clears 4.5:1 on both
+     Two grounds, both flat: the band is the paper of the site, the run card is
+     white on top of it. Every ink below clears 4.5:1 on both
      (the wordmark uses the matching light/dark pair above). Yellow
      is the one viridis stop with no light-ground equivalent, #d8e219 on white
      is 1.6:1, so the value a run produced is marked in the ramp's green
      instead, darkened until it clears 5:1 on the band and on the card. */
-  --kd-hero-bg: linear-gradient(100deg, #efeaf7 0%, #f0eef8 46%, #e6f1f2 100%);
-  --kd-hero-wash: radial-gradient(120% 140% at 12% 0%, #46256b0d 0%, transparent 62%);
+  --kd-hero-bg: #f6f5f9;
   --kd-hero-grid-a: #46256b12;
   --kd-hero-grid-b: #46256b0c;
   --kd-hero-ink: var(--kd-void);
   --kd-hero-eyebrow: #0e6763;
-  --kd-hero-tag: var(--kd-plum);
   --kd-hero-lede: #4a4660;
 
   --kd-card-bg: #ffffff;
@@ -64,6 +61,19 @@
   --md-typeset-a-color: var(--kd-teal);
 }
 
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) { color: #4fd1c9; }
+
+/* Secondary text of the light scheme. The theme's own value is grey at 54 %
+   black, 4.4:1 on a card; this one is 7:1 there and 7.6:1 on white. */
+[data-md-color-scheme="default"] {
+  --md-default-fg-color--light: #55516b;
+  --md-footer-bg-color: var(--md-default-bg-color);
+  --md-footer-bg-color--dark: var(--kd-paper);
+  --md-footer-fg-color: var(--kd-void);
+  --md-footer-fg-color--light: #55516b;
+  --md-footer-fg-color--lighter: #55516b;
+}
+
 [data-md-color-scheme="slate"] {
   --md-default-bg-color: #14101f;
   --md-default-fg-color: #e8e6f0;
@@ -76,14 +86,12 @@
   --kd-mark-k: var(--kd-mark-k-dk);
   --kd-mark-d: var(--kd-mark-d-dk);
 
-  /* The first screen as it was before 2026-09-01, value for value. */
-  --kd-hero-bg: linear-gradient(100deg, #1b1035 0%, #241947 46%, #17303f 100%);
-  --kd-hero-wash: radial-gradient(120% 140% at 12% 0%, #4401542e 0%, transparent 62%);
+  /* The first screen in the dark scheme. */
+  --kd-hero-bg: #1b1035;
   --kd-hero-grid-a: #ffffff0a;
   --kd-hero-grid-b: #ffffff08;
   --kd-hero-ink: #fbfaff;
   --kd-hero-eyebrow: #8fd8d3;
-  --kd-hero-tag: #d5d0e6;
   --kd-hero-lede: #c3bed8;
 
   --kd-card-bg: #0f0a1fb8;
@@ -127,13 +135,40 @@ body, .md-typeset {
 }
 .md-typeset h3 { font-size: 1rem; }
 
-.md-header {
-  background: var(--kd-void);
-  box-shadow: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--kd-teal) 30%, transparent);
+/* Headings have the colour of the text on every page, near black by default and
+   near white in the dark scheme, also where a heading is a link. Such a link
+   shows on hover and on focus. The two letters of the name keep their colours. */
+.md-typeset :is(h1, h2, h3, h4, h5, h6),
+.md-typeset .kd-hero__title,
+.kd-card__name,
+.md-nav--secondary > .md-nav__title,
+.md-nav__item--section > .md-nav__link,
+.md-nav__item--section > .md-nav__container > .md-nav__link { color: var(--md-default-fg-color); }
+.md-typeset :is(h1, h2, h3, h4, h5, h6) a:not(.headerlink) { color: inherit; }
+.md-typeset :is(h1, h2, h3, h4, h5, h6) a:not(.headerlink):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: .18em;
 }
+
+/* The header follows the page: light with ink text by default, dark in the
+   dark scheme. */
+.md-header, .md-tabs {
+  background: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+}
+.md-header, .md-header--shadow, .md-header--lifted { box-shadow: none; }
+.md-header { border-bottom: 1px solid var(--kd-card-border); }
 .md-header__title { font-family: var(--kd-display); letter-spacing: .01em; }
-.md-tabs { background: var(--kd-void); }
+[data-md-color-scheme="slate"] .md-header,
+[data-md-color-scheme="slate"] .md-tabs { background: var(--kd-void); }
+[data-md-color-scheme="default"] .md-search__input { color: var(--kd-void); }
+@media screen and (min-width: 60em) {
+  [data-md-color-scheme="default"] .md-search__form,
+  [data-md-color-scheme="default"] .md-search__form:hover { background: var(--kd-paper); }
+  [data-md-color-scheme="default"] .md-search__input::placeholder,
+  [data-md-color-scheme="default"] .md-search__input + .md-search__icon { color: #55516b; }
+}
+.md-footer { border-top: 1px solid var(--kd-card-border); }
 .md-main { overflow-x: clip; }
 
 /* ---------- hero ---------------------------------------------------- */
@@ -145,7 +180,7 @@ body, .md-typeset {
   border-radius: .5rem;
   padding: 4.4rem 1.2rem 3.6rem;
   z-index: 1;
-  background: var(--kd-hero-wash), var(--kd-hero-bg);
+  background: var(--kd-hero-bg);
   color: var(--kd-hero-ink);
   overflow: hidden;
 }
@@ -176,10 +211,7 @@ body, .md-typeset {
 }
 
 .kd-hero__eyebrow {
-  font-family: var(--kd-mono);
-  font-size: .66rem;
-  letter-spacing: .19em;
-  text-transform: uppercase;
+  font-size: .7rem;
   color: var(--kd-hero-eyebrow);
   margin-bottom: 1.1rem;
 }
@@ -194,7 +226,6 @@ body, .md-typeset {
   line-height: 1.05;
   letter-spacing: -0.03em;
   margin: 0 0 .85rem;
-  color: var(--kd-hero-ink);
 }
 
 .kd-hero__mark {
@@ -212,7 +243,6 @@ body, .md-typeset {
   font-weight: 500;
   letter-spacing: 0;
   line-height: 1.3;
-  color: var(--kd-hero-tag);
 }
 
 .md-typeset .kd-hero__lede {
@@ -243,10 +273,7 @@ body, .md-typeset {
      just the full-width hero: wrap between the two halves, never inside one. */
   flex-wrap: wrap;
   gap: .25rem 1rem;
-  font-family: var(--kd-mono);
-  font-size: .64rem;
-  letter-spacing: .14em;
-  text-transform: uppercase;
+  font-size: .7rem;
   color: var(--kd-read-label);
   margin-bottom: .85rem;
 }
@@ -338,10 +365,11 @@ body, .md-typeset {
   border-radius: .35rem;
   text-decoration: none;
   border: 1px solid transparent;
-  transition: background .18s, border-color .18s, transform .18s;
+  transition: background .18s, border-color .18s;
 }
-.md-typeset .kd-btn--primary { background: var(--kd-teal); color: #06231f; }
-.md-typeset .kd-btn--primary:hover { background: #2ba9a3; transform: translateY(-1px); }
+/* White on this teal is 6.3:1. */
+.md-typeset .kd-btn--primary { background: #146b66; color: #fff; }
+.md-typeset .kd-btn--primary:hover { background: #0e534f; }
 .md-typeset .kd-btn--ghost {
   background: transparent;
   border-color: color-mix(in srgb, var(--md-default-fg-color) 25%, transparent);
@@ -383,7 +411,7 @@ html.kd-home body::before {
   background:
     repeating-linear-gradient(90deg, var(--kd-hero-grid-a) 0 1px, transparent 1px 46px),
     repeating-linear-gradient(0deg, var(--kd-hero-grid-b) 0 1px, transparent 1px 46px),
-    var(--kd-hero-wash), var(--kd-hero-bg);
+    var(--kd-hero-bg);
 }
 html.kd-home--fx body::before {
   position: fixed;
@@ -435,10 +463,7 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
 }
 
 .kd-step {
-  font-family: var(--kd-mono);
-  font-size: .62rem;
-  letter-spacing: .16em;
-  text-transform: uppercase;
+  font-size: .7rem;
   color: var(--kd-slate);
   margin: 1.6rem 0 .5rem;
 }
@@ -452,10 +477,7 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   background: transparent;
 }
 .kd-out__tag {
-  font-family: var(--kd-mono);
-  font-size: .62rem;
-  letter-spacing: .14em;
-  text-transform: uppercase;
+  font-size: .7rem;
   color: var(--kd-slate);
   margin-bottom: .5rem;
 }
@@ -468,7 +490,7 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   gap: .3em;
   overflow-x: auto;
 }
-.kd-out__eq .kd-eq__lhs { color: var(--kd-teal); }
+.kd-out__eq .kd-eq__lhs { color: var(--kd-read-accent); }
 
 /* ---------- instrument cards ---------------------------------------- */
 
@@ -487,21 +509,14 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   background: color-mix(in srgb, var(--kd-paper) 60%, #fff);
   text-decoration: none !important;
   color: inherit !important;
-  transition: border-color .18s, box-shadow .18s, transform .18s;
+  transition: border-color .18s;
 }
 [data-md-color-scheme="slate"] .kd-card { background: #1c1730; }
-.kd-card:hover {
-  border-color: var(--kd-teal);
-  box-shadow: 0 6px 22px #1b103514;
-  transform: translateY(-2px);
-}
+.kd-card:hover { border-color: var(--kd-teal); }
 .kd-card:focus-visible { outline: 2px solid var(--kd-teal); outline-offset: 3px; }
 
 .kd-card__eyebrow {
-  font-family: var(--kd-mono);
-  font-size: .6rem;
-  letter-spacing: .15em;
-  text-transform: uppercase;
+  font-size: .7rem;
   color: var(--kd-slate);
   display: flex;
   /* Wrap between labels, never inside one: score kinds run as long as
@@ -528,15 +543,25 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   display: flex;
   align-items: center;
   padding: 1rem;
-  background: var(--kd-hero-wash), var(--kd-hero-bg);
+  background: var(--md-code-bg-color);
 }
 .kd-card__thumb--command code {
   padding: 0;
   background: none;
-  color: var(--kd-hero-ink);
+  color: var(--md-code-fg-color);
   font-size: .7rem;
   line-height: 1.8;
   white-space: normal;
+}
+
+.kd-card__thumb--law {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: .7rem;
+  font-size: 1.05rem;
+  background: var(--kd-card-bg);
+  border-bottom: 1px solid var(--kd-card-border);
 }
 
 /* ---------- spec strip (generated from the descriptor) --------------- */
@@ -554,19 +579,15 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
 
 .kd-spec__cell { background: var(--md-default-bg-color); padding: .7rem .85rem .75rem; }
 .kd-spec__label {
-  font-family: var(--kd-mono);
-  font-size: .58rem;
-  letter-spacing: .13em;
-  text-transform: uppercase;
+  font-size: .7rem;
   color: var(--kd-slate);
   margin-bottom: .32rem;
 }
 .kd-spec__value {
-  font-family: var(--kd-mono);
   font-size: .78rem;
   color: var(--md-default-fg-color);
 }
-.kd-spec__value em { font-style: normal; color: var(--kd-teal); }
+.md-typeset .kd-spec__value code { padding: 0; background: none; }
 
 /* ---------- tables --------------------------------------------------- */
 
@@ -578,10 +599,7 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
 }
 .md-typeset table:not([class]) th {
   background: color-mix(in srgb, var(--kd-plum) 7%, transparent);
-  font-family: var(--kd-mono);
-  font-size: .6rem;
-  letter-spacing: .12em;
-  text-transform: uppercase;
+  font-size: .7rem;
   font-weight: 500;
   color: var(--kd-slate);
 }
@@ -684,32 +702,25 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   .md-header__topic:first-child { display: none; }
 }
 
-/* On a phone that same title becomes the drawer's band, on the primary purple
-   under either colour scheme. The band's height and top padding were there to
+/* On a phone that same title becomes the drawer's band, on the page's own
+   ground under either colour scheme. The band's height and top padding were there to
    clear the stock icon above the text; with the icon gone the text moves up
    into the space rather than leaving a hole. */
 @media screen and (max-width: 76.1875em) {
   .md-nav--primary > .md-nav__title {
     height: auto;
     padding: 1.4rem .8rem .9rem;
-    --kd-mark-k: var(--kd-mark-k-dk);
-    --kd-mark-d: var(--kd-mark-d-dk);
+    background: var(--md-default-bg-color);
+    color: var(--md-default-fg-color);
   }
   .md-nav--primary > .md-nav__title > .md-logo { display: none; }
   .md-nav--primary > .md-nav__title::before,
   .md-nav--primary > .md-nav__title::after { font-size: 1.5rem; }
 }
 
-/* The header and mobile drawer stay dark in both themes. */
-.md-header {
-  --kd-mark-k: var(--kd-mark-k-dk);
-  --kd-mark-d: var(--kd-mark-d-dk);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .kd-eq__term { animation: none; }
   .kd-card, .md-typeset .kd-btn { transition: none; }
-  .md-typeset .kd-card:hover, .md-typeset .kd-btn--primary:hover { transform: none; }
 }
 
 /* ---- figures and placeholders (demo pages) ---- */
@@ -719,9 +730,21 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   width: 100%;
   margin: 1.6rem 0;
 }
-.kd-figure figcaption {
-  margin-top: .5rem;
+/* A square figure at full column width would fill a laptop screen. */
+.md-typeset .kd-figure--square { max-width: 24rem; }
+/* Two square figures side by side; one below the other on a narrow screen. */
+.kd-figure-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0 1.2rem;
+}
+/* Captions are sentences: set upright, from the left edge of the text column. */
+.md-typeset .kd-figure figcaption {
+  max-width: none;
+  margin: .5rem 0 0;
   font-size: .78rem;
+  font-style: normal;
+  text-align: left;
   color: var(--kd-slate);
 }
 /* Break out of the reading column into the content gutter on both sides:
@@ -730,8 +753,10 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
    margin (.8rem; 1.2rem beside the sidebars from 76.25em), so the figure
    never reaches a sidebar or past the screen edge. */
 .md-typeset .kd-figure--wide { width: auto; max-width: none; margin-inline: -.8rem; }
+.md-typeset .kd-figure--wide figcaption { margin-inline: .8rem; }
 @media screen and (min-width: 76.25em) {
   .md-typeset .kd-figure--wide { margin-inline: -1.2rem; }
+  .md-typeset .kd-figure--wide figcaption { margin-inline: 1.2rem; }
 }
 
 .kd-figure__placeholder {
@@ -772,9 +797,14 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   display: block;
   width: 100%;
   height: 7.5rem;
-  object-fit: cover;
+  object-fit: contain;
+  background: #fff;
   border-radius: .5rem .5rem 0 0;
 }
+/* The card pictures of the gallery reach the edges of the picture. */
+.kd-card--field .kd-card__thumb img { object-fit: cover; }
+.kd-card--lead { grid-column: 1 / -1; }
+.kd-card--lead .kd-card__thumb img { height: 11rem; }
 .kd-card--empty { opacity: .55; }
 
 .md-typeset .kd-figure img {
@@ -784,6 +814,8 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   border-radius: .4rem;
 }
 
+/* Front tables: narrow number columns leave the width to the laws. */
+.md-typeset .kd-front table:not([class]) :is(th, td) { min-width: 0; padding-inline: .7rem; }
 .md-typeset .kd-compare .md-typeset__table { display: block; width: 100%; }
 .md-typeset .kd-compare table:not([class]) { display: table; width: 100%; }
 .kd-compare td:first-child,
@@ -815,4 +847,10 @@ html.kd-home .kd-readout--hero { --kd-fig-h: min(27vh, 13rem); }
   display: block;
   font-size: clamp(2rem, 4.4vw, 2.9rem);
   letter-spacing: -.025em;
+}
+
+/* Printed output has no language class. Its long lines, such as a warning, wrap. */
+.md-typeset .highlight:not([class*="language-"]) > pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

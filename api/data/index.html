@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -55,15 +55,15 @@
     
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../stylesheets/kd.css?v=f89afe23">
+      <link rel="stylesheet" href="../../stylesheets/kd.css?v=2d7b393f">
     
-      <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d8e88544">
+      <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d820d55c">
     
-      <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=6c4165d0">
+      <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -326,7 +326,7 @@
   
     
   
-  Preview
+  KD Studio
 
       </a>
     </li>
@@ -804,6 +804,8 @@
       
         
       
+        
+      
     
     
     
@@ -862,6 +864,34 @@
     
   
     Data requirements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/noise/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Noisy data
   
 
     
@@ -1546,8 +1576,6 @@
       
         
       
-        
-      
     
     
     
@@ -2145,6 +2173,84 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#kd.denoise" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;denoise
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kd.Denoising" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Denoising
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" Denoising">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#kd.Denoising.to_dict" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;to_dict
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kd.FieldDenoising" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;FieldDenoising
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" FieldDenoising">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#kd.FieldDenoising.cutoff" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;cutoff
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kd.NoisyDataWarning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;NoisyDataWarning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#kd.lowpass_smooth" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2510,34 +2616,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../extensions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Extensions
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -2722,8 +2800,6 @@
           
         
       
-        
-      
     
     
     
@@ -2756,11 +2832,6 @@
 
             </a>
             
-              
-              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
           </div>
         
         <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
@@ -2774,34 +2845,6 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../guide/extensions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Extension guide
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
               
             
           </ul>
@@ -2933,6 +2976,8 @@
       
         
       
+        
+      
     
     
     
@@ -3047,6 +3092,34 @@
     
   
     KdV walkthrough
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../examples/discover_walkthrough/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DISCOVER walkthrough
   
 
     
@@ -3272,6 +3345,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3359,6 +3438,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../gallery/pde-divide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transport at a speed 1/x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/klein-gordon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Klein-Gordon waves
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../gallery/allen-cahn/" class="md-nav__link">
         
   
@@ -3408,6 +3543,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/burgers-2d/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Burgers equation in 2-D
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -3429,7 +3592,7 @@
   <span class="md-ellipsis">
     
   
-    Preview
+    KD Studio
   
 
     
@@ -3891,6 +4054,84 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#kd.denoise" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;denoise
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kd.Denoising" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;Denoising
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" Denoising">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#kd.Denoising.to_dict" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;to_dict
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kd.FieldDenoising" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;FieldDenoising
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label=" FieldDenoising">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#kd.FieldDenoising.cutoff" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;cutoff
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#kd.NoisyDataWarning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;NoisyDataWarning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#kd.lowpass_smooth" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4088,6 +4329,22 @@ package are listed under <a href="../datasets/">Dataset catalog</a>.</p>
 <td>Return the <code>order</code>-th derivative of <code>field</code> along <code>axis</code> on the grid.</td>
 </tr>
 <tr>
+<td><a href="#kd.denoise"><code>kd.denoise(dataset, recorded)</code></a></td>
+<td>Find the noisy fields of a GRID dataset and return a denoised copy.</td>
+</tr>
+<tr>
+<td><a href="#kd.Denoising"><code>kd.Denoising(dataset, fields[, ...])</code></a></td>
+<td>Result of <code>kd.denoise</code>.</td>
+</tr>
+<tr>
+<td><a href="#kd.FieldDenoising"><code>kd.FieldDenoising(noise_level, strength)</code></a></td>
+<td>What was removed from one field.</td>
+</tr>
+<tr>
+<td><a href="#kd.NoisyDataWarning"><code>kd.NoisyDataWarning</code></a></td>
+<td>A fit found noise in its data and searches a denoised copy.</td>
+</tr>
+<tr>
 <td><a href="#kd.lowpass_smooth"><code>kd.lowpass_smooth(dataset, modes[, ...])</code></a></td>
 <td>Return a copy of a GRID dataset with every field low-passed per axis.</td>
 </tr>
@@ -4253,6 +4510,14 @@ package are listed under <a href="../datasets/">Dataset catalog</a>.</p>
           –
           <div class="doc-md-description">
             <p>Provenance recorded by <code>kd.load</code> for a file-loaded dataset (path, sha256, container, layout, hints, sample selection); <code>None</code> otherwise. Not hashed into the fingerprint.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="kd.PDEDataset.smoothed_by">smoothed_by</span></code></b>
+              (<code><span title="str">str</span> | None</code>)
+          –
+          <div class="doc-md-description">
+            <p>Name of the kd smoother that made the field values, set by <code>savgol_smooth</code>, <code>lowpass_smooth</code>, <code>network_smooth</code> and <code>denoise</code>; <code>None</code> for data as given. <code>denoise</code> and the automatic denoising of <code>Model.fit</code> leave such a dataset alone.</p>
           </div>
         </li>
     </ul>
@@ -6604,6 +6869,256 @@ True</p>
 <div class="doc doc-object doc-function">
 
 
+<h2 id="kd.denoise" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">denoise</span>
+
+
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">denoise</span><span class="p">(</span>
+    <span class="n">dataset</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="            PDEDataset
+
+
+  
+      dataclass
+   (kd.data.schema.PDEDataset)" href="#kd.PDEDataset">PDEDataset</a></span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">recorded</span><span class="p">:</span> <span class="n"><span title="collections.abc.Mapping">Mapping</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="            Denoising
+
+
+  
+      dataclass
+   (kd.data.denoising.Denoising)" href="#kd.Denoising">Denoising</a></span>
+</code></pre></div>
+
+    <div class="doc doc-contents first">
+
+        <p>Find the noisy fields of a GRID dataset and return a denoised copy.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>recorded</code></b>
+              (<code><span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>] | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p><code>Denoising.to_dict()</code> of an earlier result on this dataset; a run record holds it in <code>run_spec.config["denoise"]</code>.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><span title="ValueError">ValueError</span></code>
+            –
+          <div class="doc-md-description">
+            <p>if the dataset is not a GRID dataset, or if <code>recorded</code> names another method than this kd's.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="example" open>
+  <summary>Example</summary>
+  <blockquote>
+<blockquote>
+<blockquote>
+<p>noisy = kd.add_noise(kd.load_burgers(), 0.01, seed=0)
+result = kd.denoise(noisy)
+result.fields["u"].noise_level
+0.00981</p>
+</blockquote>
+</blockquote>
+</blockquote>
+</details>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="kd.Denoising" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">Denoising</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+</h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>Result of <code>kd.denoise</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="kd.Denoising.to_dict" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">to_dict</span>
+
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">to_dict</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The JSON-safe description a run records (without the data).</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="kd.FieldDenoising" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">FieldDenoising</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+</h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>What was removed from one field.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="kd.FieldDenoising.cutoff" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">cutoff</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">cutoff</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="float">float</span></span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Per axis, the wavelength in grid points whose amplitude is halved.</p>
+
+    </div>
+
+</div>
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="kd.NoisyDataWarning" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">NoisyDataWarning</span>
+
+
+</h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="UserWarning">UserWarning</span></code></p>
+
+
+
+        <p>A fit found noise in its data and searches a denoised copy.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h2 id="kd.lowpass_smooth" class="doc doc-heading">
 <code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">lowpass_smooth</span>
 
@@ -7164,7 +7679,7 @@ True</p>
       
         <script src="../../javascripts/katex.js?v=e01b39c8"></script>
       
-        <script src="../../javascripts/ui-demo.js?v=590d33ad"></script>
+        <script src="../../javascripts/ui-demo.js?v=254eaa8f"></script>
       
     
   </body>

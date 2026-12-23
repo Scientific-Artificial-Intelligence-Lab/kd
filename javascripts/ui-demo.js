@@ -68,10 +68,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         </div></div>
       </section>
       <section data-panel="example" aria-label="Recorded example" hidden>
-        <div class="demo-section-head"><h3>A recorded Burgers result</h3><span class="demo-badge">Recorded example</span></div>
+        <div class="demo-section-head"><h3 class="demo-result-title"></h3><span class="demo-badge">Recorded example</span></div>
         <p class="demo-example-provenance"></p>
         <div class="demo-box"><div class="demo-equation"></div><div class="demo-metrics"></div>
-          <canvas class="demo-coefficients" height="190" role="img" aria-label="Coefficients of the recorded equation"></canvas>
+          <h4>Recorded coefficients</h4><div class="demo-coefficients"></div>
           <p class="demo-small">NMSE measures the fitted time-derivative target. Forward error measures the relative L2 error of the integrated field; these are different checks.</p>
         </div>
         <div class="demo-actions"><button type="button" data-next="data">Edit configuration</button><a class="demo-local-link">KD Studio quick start</a></div>
@@ -80,10 +80,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     <dialog class="demo-dialog" aria-labelledby="demo-dialog-title">
       <button type="button" class="demo-close" aria-label="Close run information">×</button>
       <span class="demo-badge">Preview mode</span><h3 id="demo-dialog-title">Run locally</h3>
-      <p>No search was started. The command below installs and starts the local KD Studio app. The recorded Burgers result uses its own settings.</p><p class="demo-local-requirements"></p>
+      <p>No search was started. The command below installs and starts the local KD Studio app. The recorded result uses its own settings.</p><p class="demo-local-requirements"></p>
       <h4>Run KD Studio locally</h4><pre class="demo-install"></pre><a class="demo-local-link">KD Studio quick start</a>
       <details class="demo-recipe-details"><summary>Use these settings in Python</summary><pre class="demo-recipe"></pre><button type="button" class="demo-copy">Copy Python recipe</button><span class="demo-copy-status" role="status"></span></details><p class="demo-recipe-hint demo-small"></p><a class="demo-dialog-guide">Selected algorithm guide</a>
-      <div class="demo-actions"><button type="button" class="demo-show-example">Recorded Burgers result</button><button type="button" class="demo-back">Edit settings</button></div>
+      <div class="demo-actions"><button type="button" class="demo-show-example"></button><button type="button" class="demo-back">Edit settings</button></div>
     </dialog>`;
 
   const $ = (selector) => root.querySelector(selector);
@@ -92,7 +92,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   const algorithm = () => data.algorithms.find((a) => a.id === form.elements.algorithm.value);
   const mode = () => algorithm().modes.find((m) => m.name === form.elements.mode.value);
   const sample = () => data.datasets.find((d) => d.id === state.dataset);
+  const recorded = () => data.recorded[state.dataset || "burgers"];
+  const titles = { burgers: "Burgers", kdv: "KdV" };
   const smoothing = () => prep.elements.smoothing.value === "savgol" ? Number(prep.elements.window.value) : 0;
+  // kd.Model removes noise it finds in the data only before finite differences.
+  const denoises = () => prep.elements.smoothing.value === "auto" && prep.elements.derivatives.value === "finite_diff";
   const names = { sga: "SGA-PDE", dlga: "DLGA-PDE", discover: "DISCOVER", eqgpt: "EqGPT", llm4ed: "LLM4ED", pysr: "PySR", pysindy: "PySINDy" };
   const providerNames = { finite_diff: "Finite differences", fd2: "FD2 (second-order accuracy)", autograd: "Automatic differentiation", none: "No derivatives (this mode)" };
   const usesBudget = () => algorithm().params.generations.effect !== "unused";
@@ -124,7 +128,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   data.datasets.forEach((d) => {
     const button = document.createElement("button");
     button.type = "button"; button.dataset.dataset = d.id;
-    const name = document.createElement("strong"); name.textContent = d.id === "kdv" ? "KdV" : "Burgers";
+    const name = document.createElement("strong"); name.textContent = titles[d.id];
     const shape = document.createElement("span"); shape.textContent = `${d.shape[0]} × ${d.shape[1]} observed values`;
     button.append(name, shape);
     button.addEventListener("click", () => { state.dataset = d.id; state.time = 0; state.view = "field"; update(); });
@@ -134,9 +138,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     knobCache.clear(); knobKey = "";
     prep.reset(); form.reset();
     form.elements.algorithm.value = "sga";
-    form.elements.generations.value = data.recorded.generations;
+    form.elements.generations.value = recorded().generations;
     form.elements.seed.value = data.algorithms.find((a) => a.id === "sga").params.seed.default;
-    prep.elements.smoothing.value = "none";
+    prep.elements.smoothing.value = "auto";
     $(".demo-processing-view").value = "field";
     $(".demo-catalog").selectedIndex = 0;
     $(".demo-file-format").selectedIndex = 0;
@@ -255,7 +259,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     $(".demo-network").hidden = kind !== "network"; prep.elements.network_seed.disabled = kind !== "network";
     $(".demo-generations").hidden = !usesBudget(); form.elements.generations.disabled = !usesBudget();
     $(".demo-one-shot").hidden = usesBudget();
-    $(".demo-generation-help").textContent = `KD default: ${a.params.generations.default}. ${a.id === "sga" ? "The recorded Burgers example uses 20." : a.params.generations.effect === "config_field" ? "This controls the algorithm's internal search iterations." : "Iteration budget for this search."}`;
+    $(".demo-generation-help").textContent = `KD default: ${a.params.generations.default}. ${a.id === "sga" ? `The recorded ${titles[recorded().dataset]} result uses ${recorded().generations}.` : a.params.generations.effect === "config_field" ? "This controls the algorithm's internal search iterations." : "Iteration budget for this search."}`;
+    $(".demo-result-title").textContent = `A recorded ${titles[recorded().dataset]} result`;
+    $(".demo-show-example").textContent = `Recorded ${titles[recorded().dataset]} result`;
     $(".demo-mode-summary").textContent = `${a.summary} ${m.description} Data: ${m.topologies.join(", ")}. LHS derivative orders: ${m.lhs_orders.join(", ")}.${m.spatial_dims ? " Spatial dimensions: " + m.spatial_dims.join(", ") + "." : ""} Native score: ${a.score_kind}.`;
     const issues = setupIssues();
     $(".demo-mode-status").textContent = issues.join(" ");
@@ -277,7 +283,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       $(".demo-field-description").textContent = `Downsampled preview of the bundled ${d.shape[0]} × ${d.shape[1]} field. Click the field or use Time profile to inspect an observed slice.`;
       root.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === state.view)));
       prep.elements.modes.max = d.shape[0];
-      const description = { none: "None", savgol: `Savitzky–Golay, window ${prep.elements.window.value || "…"}`, lowpass: `Low-pass, ${prep.elements.modes.value || "…"} spatial modes, time window ${prep.elements.time_window.value}`, network: `Neural field, seed ${prep.elements.network_seed.value || "…"}` }[kind];
+      const description = { auto: denoises() ? "Automatic, noise that KD finds is removed" : "None, automatic denoising applies to finite differences", none: "None", savgol: `Savitzky–Golay, window ${prep.elements.window.value || "…"}`, lowpass: `Low-pass, ${prep.elements.modes.value || "…"} spatial modes, time window ${prep.elements.time_window.value}`, network: `Neural field, seed ${prep.elements.network_seed.value || "…"}` }[kind];
       const rows = [["Dataset", d.id], ["Target", d.lhs], ["Derivatives", provider], ["Smoothing", description]];
       definitionList($(".demo-prep-summary"), rows);
       definitionList($(".demo-run-summary"), [...rows, ["Algorithm", names[a.id]], ["Mode", m.name], ["Seed", form.elements.seed.value || "Enter a seed"], ["Search budget", usesBudget() ? `${form.elements.generations.value || "…"} iterations` : "One-shot fit"], ...Object.entries(parameterChanges()).map(([key, value]) => [key, value === null ? "Not set" : String(value)])]);
@@ -292,6 +298,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if ("derivatives" in a.params) params.derivatives = prep.elements.derivatives.value;
     if (usesBudget()) params.generations = Number(form.elements.generations.value);
     if (smoothing()) params.savgol_window = smoothing();
+    if (prep.elements.smoothing.value === "none" && prep.elements.derivatives.value === "finite_diff") params.denoise = false;
     Object.assign(params, parameterChanges());
     const py = (value) => value === null ? "None" : value === true ? "True" : value === false ? "False" : Array.isArray(value) ? `[${value.map(py).join(", ")}]` : JSON.stringify(value);
     let code = `import kd\n\n# ${localRequirements() || "Configure and run locally."}\ndata = kd.load("${state.dataset}")\n`;
@@ -430,7 +437,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       xs = p.x;
       curves = [{ label: "Before added noise", values: p.clean[quantity], color: "#77786f" },
         { label: "Noisy input", values: p.variants.none[quantity], color: "#bb583e" }];
-      if (kind !== "none") curves.push({ label: "After processing", values: p.variants[key][quantity], color: "#0e716c" });
+      if (kind !== "none" && (kind !== "auto" || denoises())) curves.push({ label: "After processing", values: p.variants[key][quantity], color: "#0e716c" });
     }
     curves.forEach((curve) => { const label = document.createElement("span"); label.textContent = curve.label; label.style.color = curve.color; legend.append(label); });
     const { ctx, width, height } = surface(canvas);
@@ -448,25 +455,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     const axisLabel = (v) => v !== 0 && (Math.abs(v) < .01 || Math.abs(v) >= 10000) ? v.toExponential(1) : v.toPrecision(3);
     ctx.fillStyle = "#52514e"; ctx.fillText(axisLabel(hi), 1, top + 8); ctx.fillText(axisLabel(lo), 1, top + h);
     ctx.fillText(xs[0].toPrecision(3), left, height - 20); ctx.fillText(xs.at(-1).toPrecision(3), left + w - 35, height - 20);
-    ctx.fillText(view === "spectrum" ? "Retained spatial modes" : view === "target" ? `x; target u_t (${provider})` : "x; field u", left + w / 3, height - 3);
+    ctx.textAlign = "center";
+    ctx.fillText(view === "spectrum" ? "Retained spatial modes" : view === "target" ? `x; target u_t · ${providerNames[provider]}` : "x; field u", left + w / 2, height - 3);
   }
   function drawResult() {
-    const r = data.recorded;
-    $(".demo-example-provenance").textContent = `Recorded with KD ${r.version}: ${r.dataset}, SGA, ${r.generations} generations, seed ${r.seed}. This saved example is independent of the settings you entered above.`;
+    const r = recorded();
+    $(".demo-example-provenance").textContent = `Recorded with KD ${r.version}: ${r.dataset}, ${names[r.algorithm]}, ${r.generations} generations, seed ${r.seed}. ${state.dataset ? "This is the result for the dataset chosen in step 1" : "Choose a dataset in step 1 to see its result"}; preprocessing and search settings do not change it.`;
     katex.render(r.equation_latex, $(".demo-equation"), { displayMode: true });
     $(".demo-metrics").replaceChildren();
     [[r.native_score.kind, r.native_score.value.toFixed(2)], ["NMSE", r.nmse.toExponential(3)], ["Forward relative L2", r.forward_error.toExponential(3)]].forEach(([name, value]) => {
       const box = document.createElement("div"); const label = document.createElement("span"); label.textContent = name;
       const number = document.createElement("strong"); number.textContent = value; box.append(label, number); $(".demo-metrics").append(box);
     });
-    const { ctx, width } = surface($(".demo-coefficients")); const center = width * .55; const span = width * .32;
-    ctx.strokeStyle = "#d8d7d0"; ctx.beginPath(); ctx.moveTo(center, 15); ctx.lineTo(center, 154); ctx.stroke();
-    r.terms.forEach((term, i) => {
-      const y = 35 + i * 65; const end = center + span * term.coefficient;
-      ctx.fillStyle = "#0e716c"; ctx.fillRect(Math.min(center, end), y, Math.abs(end - center), 22);
-      ctx.fillStyle = "#52514e"; ctx.fillText(term.latex.replaceAll("\\", "").replace(/[{}]/g, ""), 8, y + 16);
-      ctx.fillText(term.coefficient.toFixed(4), Math.max(center, end) + 8, y + 16);
-    }); ctx.fillText("Recorded coefficients", 8, 180);
+    // The terms are LaTeX, so KaTeX typesets the labels as it does the equation above them.
+    const largest = Math.max(...r.terms.map((term) => Math.abs(term.coefficient)));
+    $(".demo-coefficients").replaceChildren(...r.terms.map((term) => {
+      const row = document.createElement("div"), label = document.createElement("span"), track = document.createElement("div"), bar = document.createElement("b"), number = document.createElement("span");
+      katex.render(term.latex, label);
+      const percent = 40 * Math.abs(term.coefficient) / largest;
+      bar.style.width = `${percent}%`;
+      bar.style[term.coefficient < 0 ? "right" : "left"] = "50%";
+      number.style.left = `calc(${50 + (term.coefficient < 0 ? 0 : percent)}% + 8px)`;
+      number.textContent = Number(term.coefficient.toPrecision(4));
+      track.append(bar, number); row.append(label, track); return row;
+    }));
   }
   defaults(); show("data");
   new ResizeObserver(() => { if (state.step === "data" && sample()) drawField(); if (state.step === "prepare" && sample()) drawProcessing(); if (state.step === "example") drawResult(); }).observe(root);

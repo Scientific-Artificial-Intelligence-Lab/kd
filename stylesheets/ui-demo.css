@@ -74,6 +74,11 @@ body:has(.kd-demo:focus-within) .md-top { visibility: hidden; }
 .kd-demo .demo-metrics { display: flex; flex-wrap: wrap; gap: 24px; border-block: 1px solid #e1e0d9; padding: 14px 0; margin-bottom: 14px; }
 .kd-demo .demo-metrics span { display: block; font-size: 12px; color: #61615a; }
 .kd-demo .demo-metrics strong { display: block; font-size: 20px; font-weight: 500; }
+.kd-demo .demo-coefficients { display: grid; gap: 10px; }
+.kd-demo .demo-coefficients > div { display: grid; grid-template-columns: 64px minmax(0,1fr); gap: 12px; align-items: center; font-size: 13px; }
+.kd-demo .demo-coefficients > div > div { position: relative; height: 22px; background: linear-gradient(#d8d7d0,#d8d7d0) center / 1px 100% no-repeat; }
+.kd-demo .demo-coefficients > div > div > * { position: absolute; inset-block: 0; line-height: 22px; }
+.kd-demo .demo-coefficients b { min-width: 2px; background: #0e716c; }
 .kd-demo .demo-dialog { max-width: min(650px,calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow: auto; border: 1px solid #d8d7d0; border-radius: 10px; padding: 26px; background: #fff; color: #20211f; box-shadow: 0 18px 60px #0003; }
 .kd-demo .demo-dialog::backdrop { background: #1b103577; }
 .kd-demo .demo-dialog h3 { margin: 14px 24px 12px 0; }

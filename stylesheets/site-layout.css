@@ -19,11 +19,12 @@ html.kd-home body[data-md-color-scheme="default"]::before {
     repeating-linear-gradient(90deg, var(--kd-hero-grid-a) 0 1px, transparent 1px 46px),
     repeating-linear-gradient(0deg, var(--kd-hero-grid-b) 0 1px, transparent 1px 46px);
 }
-html.kd-home .kd-hero { padding: 1.2rem 0 1.4rem; min-height: calc(100svh - var(--kd-hero-start, 6.4rem)); }
+html.kd-home .kd-hero { min-height: 0; padding: 1.4rem 0 1rem; }
 html.kd-home .kd-hero__inner { max-width: none; }
 html.kd-home .kd-hero__lede { max-width: 46rem; }
 #quick-start, #tutorials, #examples, #interactive-demo, #try-the-interface { scroll-margin-top: 4rem; }
 #try-the-interface { display: block; height: 0; }
+.kd-card--field .kd-card__thumb img { height: auto; min-height: 7.5rem; aspect-ratio: 2.4; object-fit: cover; }
 .md-typeset .kd-home-cases { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kd-home-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 2.8rem; align-items: center; }
 html.kd-home .kd-home-summary .kd-hero__lede { max-width: 31rem; }
@@ -36,7 +37,7 @@ html.kd-home .kd-home-summary .kd-hero__lede { max-width: 31rem; }
 .kd-home-code .kd-out { margin-block: 1.2rem; }
 .kd-home-code .kd-out__eq { font-size: 1.15rem; }
 .kd-quickstart-actions .kd-btn { display: inline-block; }
-.kd-home-ui { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: 2.5rem; align-items: center; padding-block: 2rem; border-top: 1px solid var(--kd-card-border); }
+.kd-home-ui { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: 2.5rem; align-items: center; margin-top: 2.6rem; padding-block: 2rem; border-top: 1px solid var(--kd-card-border); }
 .md-typeset .kd-home-ui h2 { margin-top: 0; padding-top: 0; border-top: 0; }
 .kd-home-docs { padding-bottom: 4rem; }
 .kd-doc-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.8rem 2.8rem; margin-block: 1.5rem 2rem; }
@@ -51,16 +52,29 @@ html.kd-home .kd-home-summary .kd-hero__lede { max-width: 31rem; }
 .kd-home-preview a { display: block; border: 1px solid var(--kd-card-border); border-radius: .45rem; overflow: hidden; }
 .kd-home-preview img { display: block; width: 100%; height: auto; }
 .md-typeset .kd-home-preview figcaption { margin-top: .6rem; font-size: .7rem; text-align: left; color: var(--md-default-fg-color--light); }
-.md-typeset .kd-home-cases .kd-card__thumb { background: white; }
-.md-typeset .kd-home-cases .kd-card__thumb img { object-fit: contain; }
 /* The demo is a standalone workspace with no documentation drawer. */
 body:has(.kd-demo-page) .md-sidebar { display: none; }
 body:has(.kd-demo-page) .md-header__button[for="__drawer"] { display: none; }
 body:has(.kd-demo-page) .md-content { width: 100%; max-width: 68rem; margin-inline: auto; }
 .kd-demo-page > p { max-width: 53rem; }
-.kd-algorithm-links { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; margin: 1.2rem 0; }
-.kd-algorithm-links a { font-weight: 600; padding-block: .3rem; border-bottom: 1px solid var(--kd-card-border); }
-.kd-algorithm-links span { font-size: .65rem; font-weight: 400; color: var(--md-default-fg-color--light); }
+/* The methods of the lab: one row per method, read from the data to the law. */
+.kd-methods { container-type: inline-size; margin: 1.6rem 0; border-bottom: 1px solid var(--kd-card-border); }
+.kd-method { display: grid; grid-template-columns: 17rem minmax(0, 1fr) minmax(0, 17.5rem); gap: 1.8rem; align-items: center; padding-block: 1.2rem; border-top: 1px solid var(--kd-card-border); }
+.kd-method__field img { display: block; width: 100%; height: 6.6rem; object-fit: fill; }
+.md-typeset .kd-method h3 { margin: 0 0 .3rem; font-size: 1.1rem; }
+.md-typeset .kd-method p { margin: 0; font-size: .8rem; line-height: 1.55; }
+.md-typeset .kd-method .kd-method__paper { margin-top: .35rem; color: var(--md-default-fg-color--light); }
+.md-typeset .kd-method__law p { margin-bottom: .45rem; }
+.kd-method__law > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3em; font-size: 1.05rem; color: var(--md-default-fg-color); }
+.kd-method__law .kd-eq__lhs { color: inherit; }
+/* In a reading column, and on a phone, the law goes under the method. */
+@container (max-width: 52rem) {
+  .kd-method { grid-template-columns: 13rem minmax(0, 1fr); gap: .8rem 1.6rem; }
+  .kd-method__field { grid-row: span 2; }
+}
+@container (max-width: 32rem) {
+  .kd-method { grid-template-columns: minmax(0, 1fr); }
+}
 /* A slightly larger reading scale for the homepage, retaining its hierarchy. */
 html.kd-home .md-typeset { font-size: .9rem; }
 html.kd-home .kd-hero .kd-hero__mark { font-size: 3.3rem; }
@@ -77,7 +91,6 @@ html.kd-home .kd-home-code .kd-out__eq { font-size: 1.25rem; }
 html.kd-home .kd-out__tag { font-size: .67rem; }
 html.kd-home .md-typeset .kd-home-preview figcaption { font-size: .75rem; }
 html.kd-home .md-typeset .kd-doc-sections p:last-child { font-size: .8rem; }
-html.kd-home .kd-algorithm-links span { font-size: .7rem; }
 @media (max-width: 76.234375em) {
   .md-tabs__list { padding-inline: .8rem; gap: 1rem; }
   .md-tabs__item { padding-inline: 0; }
@@ -87,7 +100,8 @@ html.kd-home .kd-algorithm-links span { font-size: .7rem; }
   .md-typeset .kd-home-cases { grid-template-columns: 1fr; }
   html.kd-home .kd-hero { padding: .4rem 0 1rem; }
   html.kd-home .kd-hero__actions { gap: .6rem; flex-wrap: wrap; }
-  .md-tabs__list { gap: .85rem; }
+  .md-tabs__list { gap: .7rem; }
+  .md-tabs__link { font-size: .66rem; }
   .kd-home-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .kd-home-actions .kd-btn--primary { grid-column: 1 / -1; }
   .kd-home-code { padding: 1rem; }

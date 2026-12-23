@@ -6,6 +6,89 @@ The linked documentation describes installation, data loading, algorithm configu
 
 The PyPI distribution is `sail-kd`; Python code imports `kd`. After installation, `kd.instrument_schemas()` describes the algorithms and parameters available in that environment. Read the installation and data guides before running an example on a user's file.
 
+## Short guide
+
+```python
+import kd
+
+dataset = kd.load_burgers()  # or kd.load("run.mat", coords={"x": "x", "t": "t"}, fields={"u": "usol"}, lhs="u_t")
+kd.preview(dataset)  # axes, steps, value ranges, left-hand side
+
+first = kd.Model(algorithm="sga", seed=0).fit(dataset)
+second = kd.Model(algorithm="pysindy").fit(dataset)
+
+data = dataset if first.denoising_ is None else first.denoising_.dataset
+for model in (first, second):
+    law = model.result_.equation.terms
+    values = [float(c.value) for _, c in law]
+    error = kd.forward_error(data, [term for term, _ in law], values, max_seconds=120)
+    print(model.result_.equation, error.value, error.reason)
+
+first.report("out/first")  # report.html with figures of the fit and the forward prediction
+```
+
+- First choice: `"sga"`, `"discover"` and `"pysindy"` for data on a grid with one spatial axis; `"pysindy"` for two spatial axes, as in the bundled 2-D Burgers data; `"discover"` or `"sga"` when a coefficient depends on a coordinate, as in `u_x/x` (DISCOVER returned the bundled PDE-divide equation in 20 of 20 runs); `"sga"`, `"discover"` or `"pysr"` for a feature table `y = f(X)`.
+- Check of an equation: two algorithms find the same terms with similar coefficients, and the forward error is small. The right equations of five bundled clean datasets give 0.0002 to 0.018. The score of a search (`best_score_`) has its own definition for each algorithm and does not compare equations of different algorithms.
+- Poor result: another `seed`, more `generations`, another algorithm. `small_term_rtol=1e-3` drops terms whose coefficient is below 1/1000 of the largest. A left-hand side `u_tt` needs `target_lhs_order=2`. All parameters: `kd.instrument_schemas()`.
+- Noisy data: `fit` searches a denoised copy and issues a `NoisyDataWarning`. Up to about 1 % noise the defaults recover the classic equations. From about 1.5 % on, the warning and the last line of the output say that the equation can be wrong; follow the steps below. Agreement between default searches confirms an equation on clean data only, because they read the same denoised copy.
+
+Steps for noisy data (one field, one spatial axis): a default fit; a refit of its coefficients on the noisy data themselves, in weak form; the same with the values of a neural network as a second candidate; the lower forward error decides.
+
+```python
+from dataclasses import replace
+
+def refitted(model):
+    law = kd.law_from_equation(
+        str(model.result_.equation), axes=list(dataset.axes), fields=list(dataset.fields)
+    )
+    try:
+        law = kd.refit_terms(dataset, law.terms, method="weak")
+        return kd.refit_terms(dataset, law.terms, law.coefficients, small_term_rtol=1e-3, method="weak")
+    except (NotImplementedError, ValueError):  # a term that the weak form does not take
+        return law
+
+first = kd.Model(algorithm="pysindy").fit(dataset)
+
+recipe = replace(kd.models.DLGA_NN_1, max_epochs=5000)
+smooth = kd.network_smooth(dataset, recipe=recipe, seed=0)
+second = kd.Model(algorithm="pysindy").fit(smooth.dataset)
+
+for law in (refitted(first), refitted(second)):
+    error = kd.forward_error(first.denoising_.dataset, law.terms, law.coefficients, max_seconds=120)
+    print(kd.format_pde(law.terms, law.coefficients).rhs, error.value, error.reason)
+```
+
+On Burgers, KdV, Chafee-Infante and Allen-Cahn data with 5 and 10 % noise these steps returned the right equation in 40 of 40 cases, and in 36 of 40 with SGA-PDE as the search. The training takes about 10 minutes with 4 CPU threads; with `device="cuda"` in the call of `kd.network_smooth` it takes about 20 seconds on an A100. The code is the same with `algorithm="sga"` or `algorithm="discover"` in both searches: `kd.law_from_equation` reads the printed equation into terms such as `["u*u_x", "u_xx", "1"]` and writes `(u**2)_x` as `u*u_x`. The refit takes a constant, the field, its square and cube, its spatial derivatives and `u*u_x`; an equation with another term keeps the coefficients of its fit, as 28 of the 80 SGA-PDE equations did in these measurements. When the two forward errors differ by less than about 5 %, take the equation with fewer terms. Use the refit for noisy data only: on clean data the coefficients of the fit are the better ones. A low forward error alone does not show that an equation is right.
+
+DISCOVER's network mode is a longer run, 15 to 60 minutes on a grid with one spatial axis. It recovered the Burgers, Chafee-Infante and convection-diffusion equations in 27 of 27 fits at 1, 5 and 10 % noise:
+
+```python
+second = kd.Model(algorithm="discover", pinn={}, seed=0).fit(dataset)
+```
+
+Typical time of one fit with default settings on the bundled data with one spatial axis:
+
+| Algorithm | Time |
+|---|---|
+| SGA-PDE | one to two minutes on a laptop CPU for the Burgers data |
+| DISCOVER | one to two minutes on a laptop CPU for the Burgers data; 15 to 60 minutes with `pinn={}` |
+| EqGPT | 7 to 9 minutes with 4 threads |
+| DLGA-PDE | hours, because it trains a network on the field first; a [short setting](https://scientific-artificial-intelligence-lab.github.io/kd/algorithms/dlga/#usage) for small grids takes about a minute. [`examples/data`](https://github.com/Scientific-Artificial-Intelligence-Lab/kd/tree/trunk/examples/data) in the KD repository holds two trained networks for the bundled Burgers data: `kd.Model(algorithm="dlga", surrogate_model="burgers_dlga_network.pt")` uses the one for the clean data. `kd.surrogate_field(noisy, kd.models.load_field_model("burgers_noise15_network.pt"))` returns the values of the other one, for `noisy = kd.add_noise(kd.load_burgers(), 0.15, seed=2026)`; search them with SGA-PDE |
+| LLM4ED | depends on the language-model endpoint |
+| PySR (extra `sail-kd[pysr]`) | 6 to 9 minutes with 4 threads |
+| PySINDy | seconds |
+
+Right equations on noisy data (exact terms, coefficients within 10 %). Noise is Gaussian, relative to the standard deviation of the field. The columns "Default" and "With refit" give DISCOVER, SGA-PDE and PySINDy, each of 10 fits; "All steps" is the code above with SGA-PDE and with PySINDy, each of 10.
+
+| Data | Default, 1 % noise | Default, 5 % | Default, 10 % | With refit, 5 % | With refit, 10 % | DISCOVER, `pinn={}`, 1, 5 and 10 % | All steps, 5 and 10 % |
+|---|---|---|---|---|---|---|---|
+| Burgers | 8, 10, 10 | 0, 0, 0 | 0, 0, 0 | 8, 0, 8 | 6, 0, 6 | 9 of 9 | 10, 10 |
+| KdV | 10, 9, 10 | 0, 0, 0 | 0, 0, 0 | 6, 8, 10 | 4, 2, 10 | 0 of 3 (1 and 5 %) | 10, 10 |
+| Chafee-Infante | 10, 10, 10 | 3, 3, 3 | 0, 0, 0 | 9, 9, 10 | 6, 8, 10 | 9 of 9 | 7, 10 |
+| Allen-Cahn | 10, 10, 10 | 10, 9, 10 | 9, 10, 10 | 10, 9, 10 | 9, 10, 10 | 0 of 9 | 9, 10 |
+
+[Noisy data](https://scientific-artificial-intelligence-lab.github.io/kd/data/noise/) describes the steps, the comparison of two equations and the denoising.
+
 ## Entry points
 
 - [Documentation](https://scientific-artificial-intelligence-lab.github.io/kd/documentation/): Reading map for getting started, user guides, algorithms, reference and development.
@@ -19,6 +102,7 @@ The PyPI distribution is `sail-kd`; Python code imports `kd`. After installation
 - [Agent search example](https://scientific-artificial-intelligence-lab.github.io/kd/guide/agent-example/): A checkpoint/resume demonstration, results from both search segments and interactive requests.
 - [Architecture](https://scientific-artificial-intelligence-lab.github.io/kd/design/architecture/): The complete component diagram, package layers and execution order.
 - [Data loading](https://scientific-artificial-intelligence-lab.github.io/kd/data/shape/): Array construction, kd.load and its registered layouts, kd.inspect_file, mappings, axes and left-hand sides.
+- [Noisy data](https://scientific-artificial-intelligence-lab.github.io/kd/data/noise/): Steps, results and run times for noisy grid data, comparison of two equations, automatic denoising.
 - [ODE trajectories](https://scientific-artificial-intelligence-lab.github.io/kd/data/trajectories/): Trajectory sets, per-trajectory derivatives, one regression table per target state and saved preparations.
 - [Partial equations](https://scientific-artificial-intelligence-lab.github.io/kd/guide/sketch/): Pinned, anchored and hole clauses of kd.Sketch, term notation, algorithm support and the sketch outcome.
 - [Algorithm overview](https://scientific-artificial-intelligence-lab.github.io/kd/algorithms/): Algorithm capabilities and links to their reference pages.

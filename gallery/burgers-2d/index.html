@@ -10,24 +10,24 @@
       
       
       
-        <link rel="canonical" href="https://scientific-artificial-intelligence-lab.github.io/kd/guide/extensions/">
+        <link rel="canonical" href="https://scientific-artificial-intelligence-lab.github.io/kd/gallery/burgers-2d/">
       
       
-        <link rel="prev" href="../../development/">
+        <link rel="prev" href="../lorenz/">
       
       
-        <link rel="next" href="../../about/">
+        <link rel="next" href="../../demo/">
       
       
         
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.1">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
-        <title>Extension guide - KD</title>
+        <title>Burgers equation in 2-D - KD</title>
       
     
     
@@ -55,15 +55,15 @@
     
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../stylesheets/kd.css?v=f89afe23">
+      <link rel="stylesheet" href="../../stylesheets/kd.css?v=2d7b393f">
     
-      <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d8e88544">
+      <link rel="stylesheet" href="../../stylesheets/ui-demo.css?v=d820d55c">
     
-      <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=6c4165d0">
+      <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -88,7 +88,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#extensions" class="md-skip">
+        <a href="#burgers-equation-in-two-dimensions" class="md-skip">
           Skip to content
         </a>
       
@@ -122,7 +122,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Extension guide
+              Burgers equation in 2-D
             
           </span>
         </div>
@@ -250,12 +250,10 @@
   
   
   
-    
-  
   
     
     
-      <li class="md-tabs__item md-tabs__item--active">
+      <li class="md-tabs__item">
         <a href="../../documentation/" class="md-tabs__link">
           
   
@@ -296,11 +294,13 @@
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../../gallery/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../" class="md-tabs__link">
           
   
   
@@ -326,7 +326,7 @@
   
     
   
-  Preview
+  KD Studio
 
       </a>
     </li>
@@ -409,8 +409,6 @@
       
   
   
-    
-  
   
   
     
@@ -438,17 +436,14 @@
     
     
       
-        
-        
-      
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -470,13 +465,13 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="">
+              <label class="md-nav__link " for="__nav_2" id="__nav_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
@@ -655,7 +650,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../web-interface/" class="md-nav__link">
+      <a href="../../guide/web-interface/" class="md-nav__link">
         
   
   
@@ -683,7 +678,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../controller/" class="md-nav__link">
+      <a href="../../guide/controller/" class="md-nav__link">
         
   
   
@@ -750,7 +745,7 @@
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../" class="md-nav__link ">
+            <a href="../../guide/" class="md-nav__link ">
               
   
   
@@ -795,6 +790,8 @@
   
     
     
+      
+        
       
         
       
@@ -862,6 +859,34 @@
     
   
     Data requirements
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../data/noise/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Noisy data
   
 
     
@@ -974,7 +999,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../sketch/" class="md-nav__link">
+      <a href="../../guide/sketch/" class="md-nav__link">
         
   
   
@@ -1544,8 +1569,6 @@
       
         
       
-        
-      
     
     
     
@@ -1962,34 +1985,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../api/extensions/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Extensions
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -2165,8 +2160,6 @@
                 
   
   
-    
-  
   
   
     
@@ -2176,8 +2169,6 @@
           
         
       
-        
-      
     
     
     
@@ -2185,11 +2176,11 @@
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2210,14 +2201,9 @@
 
             </a>
             
-              
-              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="true">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_2_7">
             <span class="md-nav__icon md-icon"></span>
             
@@ -2228,147 +2214,6 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
-              
-            
-              
-                
-  
-  
-    
-  
-  
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Extension guide
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Extension guide
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#register-an-algorithm" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Register an algorithm
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#register-a-derivative-provider" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Register a derivative provider
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#register-a-sparse-solver" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Register a sparse solver
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#register-a-refit-method" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Register a refit method
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#install-an-extension" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Install an extension
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#registration-in-worker-processes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Registration in worker processes
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
-  
-
               
             
           </ul>
@@ -2491,6 +2336,8 @@
   
     
     
+      
+        
       
         
       
@@ -2634,7 +2481,35 @@
   
   
     <li class="md-nav__item">
-      <a href="../agent-example/" class="md-nav__link">
+      <a href="../../examples/discover_walkthrough/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DISCOVER walkthrough
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../guide/agent-example/" class="md-nav__link">
         
   
   
@@ -2824,6 +2699,8 @@
       
   
   
+    
+  
   
   
     
@@ -2839,22 +2716,31 @@
       
         
       
-    
-    
-    
+        
       
+        
+      
+        
       
     
     
-    <li class="md-nav__item md-nav__item--nested">
+    
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../../gallery/" class="md-nav__link ">
+            <a href="../" class="md-nav__link ">
               
   
   
@@ -2872,13 +2758,13 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
@@ -2898,7 +2784,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../gallery/kdv/" class="md-nav__link">
+      <a href="../kdv/" class="md-nav__link">
         
   
   
@@ -2926,7 +2812,63 @@
   
   
     <li class="md-nav__item">
-      <a href="../../gallery/allen-cahn/" class="md-nav__link">
+      <a href="../pde-divide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Transport at a speed 1/x
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../klein-gordon/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Klein-Gordon waves
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../allen-cahn/" class="md-nav__link">
         
   
   
@@ -2954,7 +2896,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../gallery/lorenz/" class="md-nav__link">
+      <a href="../lorenz/" class="md-nav__link">
         
   
   
@@ -2970,6 +2912,136 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Burgers equation in 2-D
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Burgers equation in 2-D
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#candidate-terms" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Candidate terms
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#forward-integration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forward integration
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#run-settings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Run settings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Report
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#script" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Script
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
     </li>
   
 
@@ -2996,7 +3068,7 @@
   <span class="md-ellipsis">
     
   
-    Preview
+    KD Studio
   
 
     
@@ -3036,10 +3108,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#register-an-algorithm" class="md-nav__link">
+  <a href="#candidate-terms" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Register an algorithm
+        Candidate terms
       
     </span>
   </a>
@@ -3047,10 +3119,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#register-a-derivative-provider" class="md-nav__link">
+  <a href="#forward-integration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Register a derivative provider
+        Forward integration
       
     </span>
   </a>
@@ -3058,10 +3130,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#register-a-sparse-solver" class="md-nav__link">
+  <a href="#run-settings" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Register a sparse solver
+        Run settings
       
     </span>
   </a>
@@ -3069,10 +3141,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#register-a-refit-method" class="md-nav__link">
+  <a href="#report" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Register a refit method
+        Report
       
     </span>
   </a>
@@ -3080,21 +3152,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#install-an-extension" class="md-nav__link">
+  <a href="#script" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Install an extension
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#registration-in-worker-processes" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Registration in worker processes
+        Script
       
     </span>
   </a>
@@ -3121,13 +3182,95 @@
   
 
 
-<h1 id="extensions">Extensions</h1>
-<h2 id="register-an-algorithm">Register an algorithm</h2>
-<h2 id="register-a-derivative-provider">Register a derivative provider</h2>
-<h2 id="register-a-sparse-solver">Register a sparse solver</h2>
-<h2 id="register-a-refit-method">Register a refit method</h2>
-<h2 id="install-an-extension">Install an extension</h2>
-<h2 id="registration-in-worker-processes">Registration in worker processes</h2>
+<h1 id="burgers-equation-in-two-dimensions">Burgers equation in two dimensions</h1>
+<p>PySINDy, an external sparse-regression method that KD runs through the same interface,
+recovered the Burgers equation in two space dimensions from the dataset that ships with
+KD. The run used the default settings and finite-difference derivatives on every second
+grid point along x and every grid point along y.</p>
+<div class="arithmatex">\[
+\begin{aligned}
+u_t &amp;= -1.002\,u\,u_{x} - 0.9921\,u\,u_{y} \\
+&amp;\quad + 0.01001\,u_{xx} + 0.009886\,u_{yy}
+\end{aligned}
+\]</div>
+<p>True equation: <span class="arithmatex">\(u_t = -u\,u_{x} - u\,u_{y} + 0.01\,u_{xx} + 0.01\,u_{yy}\)</span></p>
+<figure class="kd-figure" markdown="0">
+  <video controls autoplay loop muted playsinline preload="metadata" poster="../assets/burgers-2d-poster.png" style="display:block;width:100%;height:auto;border-radius:.4rem">
+    <source src="../assets/burgers-2d.mp4" type="video/mp4">
+  </video>
+  <figcaption>The observed field (left), the recovered equation integrated from the first time slice (middle) and their difference on its own scale (right). The first two panels share one color scale.</figcaption>
+</figure>
+
+<h2 id="candidate-terms">Candidate terms</h2>
+<p>KD supplies the candidate library: <span class="arithmatex">\(u\)</span>, <span class="arithmatex">\(u^3\)</span>, the first three derivatives of <span class="arithmatex">\(u\)</span>
+along each space axis, and the products <span class="arithmatex">\(u\,u_x\)</span> and <span class="arithmatex">\(u\,u_y\)</span>. One sparse regression
+selects four of the ten terms and fits their coefficients.</p>
+<h2 id="forward-integration">Forward integration</h2>
+<p>The field starts as a Gaussian pulse. The two transport terms carry it along both axes
+with a speed equal to its own height, and the two diffusion terms spread and lower it.
+The recovered equation was integrated forward from the first time slice with KD's
+integrator over the whole record.</p>
+<figure class="kd-figure" markdown="0">
+  <img src="../assets/burgers-2d-cover.png" alt="The two-dimensional field at three times: observed, integrated from the recovered equation, and their difference">
+  <figcaption>The field at the first, middle and last time: observed (top row), integrated from the recovered equation (middle row) and integrated minus observed (bottom row). The bottom row has its own color scale; where a panel exceeds that scale, the line under it gives its actual range.</figcaption>
+</figure>
+
+<h2 id="run-settings">Run settings</h2>
+<table>
+<thead>
+<tr>
+<th>Quantity</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Data</td>
+<td><code>stride_subsample(kd.load_burgers_2d(), {'x': 2})</code>, 51 × 51 × 100 grid, noise-free</td>
+</tr>
+<tr>
+<td>Search</td>
+<td>PySINDy with its default settings, one sparse regression</td>
+</tr>
+<tr>
+<td>Derivatives</td>
+<td>finite differences</td>
+</tr>
+<tr>
+<td>Terms</td>
+<td>the terms of the true equation, no others</td>
+</tr>
+<tr>
+<td>Largest coefficient error</td>
+<td>1.1 %</td>
+</tr>
+<tr>
+<td>NMSE of <span class="arithmatex">\(u_t\)</span></td>
+<td>9.98e-05</td>
+</tr>
+<tr>
+<td>Forward error, t from 0 to 1.98</td>
+<td>0.00119 (relative L2 over the grid, values at both ends of x and y held at their initial values)</td>
+</tr>
+<tr>
+<td>Movie</td>
+<td>50 of 100 time steps at 10 frames per second</td>
+</tr>
+<tr>
+<td>Command</td>
+<td><code>python examples/gallery/burgers_2d.py</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="report">Report</h2>
+<p>The full HTML report of the same run, with the term-by-term comparison and the run
+configuration. <a href="../assets/burgers-2d-report.html">Open the report on its own page</a>.</p>
+<iframe src="../assets/burgers-2d-report.html" title="KD report of the 2-D Burgers run" loading="lazy" style="width:100%;height:80vh;border:1px solid #46256b29;border-radius:.4rem"></iframe>
+
+<h2 id="script">Script</h2>
+<p><code>examples/gallery/burgers_2d.py</code> in the KD repository runs the regression, the forward
+integration, both figures and the report, and writes the run record that the table
+above is generated from.</p>
 
 
 
@@ -3196,7 +3339,7 @@
       
         <script src="../../javascripts/katex.js?v=e01b39c8"></script>
       
-        <script src="../../javascripts/ui-demo.js?v=590d33ad"></script>
+        <script src="../../javascripts/ui-demo.js?v=254eaa8f"></script>
       
     
   </body>
