@@ -69,20 +69,43 @@ def _parser() -> argparse.ArgumentParser:
     )
     build = builds.add_parser("build", help="aggregate already graded searches")
     sources = build.add_mutually_exclusive_group(required=True)
-    sources.add_argument("--export", type=Path, help="kdb-observations-v2 JSONL")
     sources.add_argument(
-        "--graded-runs", type=Path, help="kd-agent-graded-searches-v1 JSONL"
+        "--export",
+        type=Path,
+        help="JSON Lines file of graded searches written by a benchmark",
     )
-    build.add_argument("--out", type=Path, required=True)
-    build.add_argument("--log", type=Path, help="private provenance and refusal log")
-    build.add_argument("--min-support", type=int, default=1)
-    build.add_argument("--across-examinee-versions", action="store_true")
+    sources.add_argument(
+        "--graded-runs",
+        type=Path,
+        help="JSON Lines file of graded searches and the run workspaces they came from",
+    )
+    build.add_argument(
+        "--out", type=Path, required=True, help="path of the library to write"
+    )
+    build.add_argument(
+        "--log",
+        type=Path,
+        help="also write the problems behind each entry and the reason for every "
+        "search left out",
+    )
+    build.add_argument(
+        "--min-support",
+        type=int,
+        default=1,
+        help="keep only entries that rest on at least this many distinct "
+        "problems (default 1)",
+    )
+    build.add_argument(
+        "--across-examinee-versions",
+        action="store_true",
+        help="combine searches of one algorithm that ran under different "
+        "software versions",
+    )
     build.add_argument(
         "--heldout",
         type=Path,
-        help="kdb-observations-v2 JSONL holding the withheld groups' rows (the "
-        "exporter's observations-usage.jsonl); the build log lists what the "
-        "document retrieves for each held-out problem",
+        help="benchmark file with the searches of the withheld problems; the log "
+        "then lists the entries that match each of these problems",
     )
     run = commands.add_parser("run", help="discover an equation in one run")
     chat = commands.add_parser("chat", help="discuss discovery interactively")

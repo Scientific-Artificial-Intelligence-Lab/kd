@@ -62,14 +62,7 @@ dataset = kd.PDEDataset.from_arrays(
 kd.preview(dataset)
 
 # 4. Fit. SGA searches for an equation that explains u_t in terms of u, u_x, u_xx, ...
-model = kd.Model(
-    algorithm="sga",
-    generations=20,
-    population=12,
-    seed=0,
-    verbose=False,
-)
-model.fit(dataset)
+model = kd.Model(algorithm="sga", seed=0, verbose=False).fit(dataset)
 
 print()
 print(f"Discovered: {model.result_.equation}")

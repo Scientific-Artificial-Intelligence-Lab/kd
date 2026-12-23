@@ -22,11 +22,10 @@ GENOME_TREE_INFO = PlotInfo(
     name="genome_tree",
     title="Genome Tree",
     description=(
-        "Raw GP genome of the best individual — operator names (*, ^2, d) as "
-        "the genetic operators produced them, pre-canonicalization. Shows all "
-        "evolved terms before STRidge pruning, so its term count may exceed the "
-        "discovered equation's (Equation Tree). Unavailable for results loaded "
-        "from disk (no live population)."
+        "The best candidate as the genetic search built it: d is a first and d^2 "
+        "a second derivative, ^2 a square and ^3 a cube. It shows every term from "
+        "before the sparse regression removed some, so it can have more terms than "
+        "the discovered equation."
     ),
 )
 

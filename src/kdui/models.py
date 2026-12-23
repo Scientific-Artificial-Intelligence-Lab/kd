@@ -156,6 +156,12 @@ class VerificationCheck(StrEnum):
     BLOCK_DISPERSION = "block_dispersion"
 
 
+class CoefficientMethod(StrEnum):
+
+    LEAST_SQUARES = "least_squares"
+    WEAK = "weak"
+
+
 ScoreDirection = Literal["min", "max"]
 
 
@@ -290,10 +296,12 @@ class ModeInfo(ApiModel):
     lhs_orders: list[int]
     provider_kind: str | None
     derivative_providers: list[str]
+    denoise_input: bool = False
     selected_by: dict[str, JsonValue]
     required_params: list[str]
     refused_fields: dict[str, str]
     default_overrides: dict[str, JsonValue]
+    overrides_as_group: bool
     sketch: dict[str, str]
     selectable_from_data: bool
 
@@ -429,10 +437,17 @@ class UploadSource(ApiModel):
 DatasetSource = Annotated[CatalogSource | UploadSource, Field(discriminator="origin")]
 
 
+class AddedNoise(ApiModel):
+
+    level: float = Field(gt=0)
+    seed: int = 0
+
+
 class DatasetRegistration(ApiModel):
 
     source: DatasetSource
     recipe: LoadRecipe = LoadRecipe()
+    noise: AddedNoise | None = None
     label: str | None = None
 
 
@@ -544,8 +559,11 @@ class DatasetSummary(ApiModel):
     dataset_id: str
     label: str
     source: DatasetSource
+    noise: AddedNoise | None = None
     created_at: AwareDatetime
     fingerprint: str | None
+    data_key: str | None = None
+    periodic_axes: list[str] = []
     reference_available: bool
     reference_shown: bool
 
@@ -603,6 +621,7 @@ class FitRequest(ApiModel):
     seeds: list[int] = Field(min_length=1)
     device: str = "cpu"
     preprocessing: Preprocessing = Preprocessing()
+    coefficients: CoefficientMethod = CoefficientMethod.LEAST_SQUARES
     sketch: dict[str, JsonValue] | None = None
     max_seconds: float | None = None
     hard_seconds: float | None = Field(default=None, gt=0)
@@ -617,6 +636,7 @@ class PreprocessPreviewRequest(ApiModel):
     dataset_id: str
     preprocessing: Preprocessing = Preprocessing()
     savgol_window: int = 0
+    denoise: bool = True
     derivatives: str = "finite_diff"
     region: SliceSpec
 
@@ -638,6 +658,7 @@ class VerifyRequest(ApiModel):
     kind: Literal["verify"] = "verify"
     run_id: str
     checks: list[VerificationCheck] = Field(min_length=1)
+    axis: str | None = None
     max_seconds: float | None = None
 
 
@@ -650,6 +671,7 @@ class CompareRequest(ApiModel):
 class HistoryImportRequest(ApiModel):
 
     path: str
+    label: str | None = None
 
 
 JobRequest = Annotated[
@@ -706,6 +728,14 @@ class JobLimits(ApiModel):
     hard_seconds: float | None
 
 
+class FitSettings(ApiModel):
+
+    mode: str | None
+    params: dict[str, JsonValue]
+    preprocessing: Preprocessing
+    coefficients: CoefficientMethod
+
+
 class JobSummary(ApiModel):
 
     job_id: str
@@ -721,7 +751,9 @@ class JobSummary(ApiModel):
     dataset_id: str | None
     algorithm: str | None
     seed: int | None
+    settings: FitSettings | None
     run_id: str | None
+    forward_error: ForwardErrorResult | None
     progress: JobProgress | None
     limits: JobLimits
     memory_bytes: int | None
@@ -835,6 +867,7 @@ class PreprocessPreview(ApiModel):
     field_after: FieldSlice | None
     lhs_before: FieldSlice | None
     lhs_after: FieldSlice | None
+    lhs_reference: FieldSlice | None = None
     warnings: list[str]
 
 
@@ -860,6 +893,14 @@ class ForwardErrorResult(ApiModel):
     warning: str | None
     seconds: float
     figure_artifact_id: str | None
+    measured_on: Literal["loaded", "fitted"] = "fitted"
+
+
+class ForwardField(ApiModel):
+
+    observed: FieldSlice
+    solved: FieldSlice
+    difference: FieldSlice
 
 
 class AblationRow(ApiModel):
@@ -876,6 +917,7 @@ class AblationResult(ApiModel):
     baseline_mse: float
     baseline_nmse: float
     rows: list[AblationRow]
+    method: CoefficientMethod = CoefficientMethod.LEAST_SQUARES
 
 
 class BlockDispersionResult(ApiModel):
@@ -883,6 +925,7 @@ class BlockDispersionResult(ApiModel):
     value: float
     n_blocks: int
     axis: str | None
+    method: CoefficientMethod = CoefficientMethod.LEAST_SQUARES
 
 
 class VerifyResult(ApiModel):
@@ -893,6 +936,9 @@ class VerifyResult(ApiModel):
     ablation: AblationResult | None
     block_dispersion: BlockDispersionResult | None
     unavailable: dict[VerificationCheck, str]
+    split_axis: str | None = None
+    split_axes: list[str] = []
+    terms_as_fitted: bool | None = None
 
 
 class ComparisonRow(ApiModel):
@@ -903,10 +949,17 @@ class ComparisonRow(ApiModel):
     equation: Equation | None
     native_score: NativeScore | None
     nmse: float | None
+    measured_terms: list[str] | None = None
+    terms_as_fitted: bool = False
     complexity: int | None
     prior_knowledge: PriorKnowledge | None
+    derivatives: str | None = None
     preprocessing: Preprocessing | None
     savgol_window: int | None
+    denoised: bool = False
+    coefficients: CoefficientMethod | None = None
+    coefficients_refused: str | None = None
+    source_label: str | None = None
     error: str | None
 
 
@@ -923,6 +976,7 @@ class HistorySource(ApiModel):
 
     source_id: str
     path: str
+    label: str | None = None
     imported_at: AwareDatetime
     n_runs: int
     n_unsealed: int
@@ -1029,6 +1083,7 @@ class RunSummary(ApiModel):
     origin: RunOrigin
     job_id: str | None
     source_id: str | None
+    source_label: str | None = None
     kd_run_id: str | None
     status: RunStatus
     created_at: AwareDatetime | None
@@ -1038,8 +1093,14 @@ class RunSummary(ApiModel):
     dataset_name: str | None
     dataset_fingerprint: str | None
     loaded_fingerprint: str | None
+    data_key: str | None = None
+    periodic_axes: list[str] = []
+    derivatives: str | None = None
     preprocessing: Preprocessing | None
     savgol_window: int | None
+    denoised: bool = False
+    coefficients: CoefficientMethod | None = None
+    coefficients_refused: str | None = None
     equation_latex: str | None
     native_score: NativeScore | None
     nmse: float | None
@@ -1051,6 +1112,8 @@ class RunSummary(ApiModel):
 class RunDetail(RunSummary):
 
     equation: Equation | None
+    searched_equation: Equation | None = None
+    fitted_terms: list[str] = []
     metrics: RunMetrics | None
     cost: RunCost | None
     config: dict[str, JsonValue] | None
@@ -1083,6 +1146,7 @@ class CheckpointList(ApiModel):
     unit: str | None
     checkpoints: list[CheckpointInfo]
     resume_safe_params: list[str]
+    kept_params: dict[str, JsonValue]
 
 
 class VerificationList(ApiModel):
@@ -1184,6 +1248,7 @@ class RunProjectionRequest(ApiModel):
     run_dir: str
     job_dir: str | None
     source_id: str | None
+    source_label: str | None = None
 
 
 class CandidatesRequest(ApiModel):
@@ -1196,6 +1261,7 @@ class CheckpointsRequest(ApiModel):
 
     run_id: str
     run_dir: str
+    job_dir: str | None
 
 
 class HistoryScanRequest(ApiModel):
@@ -1203,6 +1269,7 @@ class HistoryScanRequest(ApiModel):
     source_id: str
     path: str
     imported_at: AwareDatetime
+    label: str | None = None
 
 
 class RunListRequest(ApiModel):
@@ -1229,6 +1296,7 @@ class StoredJob(ApiModel):
     lineage: Lineage | None = None
     prior_knowledge: PriorKnowledge | None = None
     reference_in_report: bool = False
+    forward_check: bool = False
     warnings: list[str] = []
 
 
@@ -1296,6 +1364,17 @@ class JobOutcome(ApiModel):
     error: JobError | None = None
 
 
+class CoefficientRecord(ApiModel):
+
+    scheme: Literal["kdui-coefficients-v1"] = "kdui-coefficients-v1"
+    method: CoefficientMethod
+    terms: list[str]
+    coefficients: list[float]
+    bump_degree: Literal[4, 6] | None
+    equation: Equation | None
+    refused: str | None
+
+
 class DatasetRecord(ApiModel):
 
     scheme: Literal["kdui-dataset-v1"] = "kdui-dataset-v1"
@@ -1303,6 +1382,7 @@ class DatasetRecord(ApiModel):
     label: str
     source: DatasetSource
     recipe: LoadRecipe
+    noise: AddedNoise | None = None
     name: str
     created_at: AwareDatetime
     reference_available: bool

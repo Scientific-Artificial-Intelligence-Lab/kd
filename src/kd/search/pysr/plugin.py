@@ -169,6 +169,7 @@ class PySRPlugin:
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
                 provider_kind="finite_diff",
+                denoise_input=True,
                 derivative_service="platform",
                 sketch=_SKETCH_LEVELS,
                 lhs_orders=frozenset({1, 2}),

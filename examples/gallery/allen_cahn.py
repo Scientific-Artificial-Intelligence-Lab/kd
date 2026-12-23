@@ -1,12 +1,9 @@
 """Gallery: Allen-Cahn fronts, discovered by SGA and integrated forward.
 
 SGA searches the bundled Allen-Cahn field (256 x 201, periodic x on [-1, 1),
-t in [0, 10]) with the settings of kd's recovery test for the same equation
-family (Chafee-Infante, u_t = u_xx - u + u^3): 150 generations, population 20,
-STRidge maxit 15, str_iters 15, d_tol 0.3, finite-difference derivatives.
-That test runs five search seeds (42, 123, 256, 314, 777); pass one of them on
-the command line. The discovered equation is integrated from the first time
-slice over the whole grid and drawn against the data.
+t in [0, 10]) with its default settings and finite-difference derivatives; the
+search seed is given on the command line. The discovered equation is integrated
+from the first time slice over the whole grid and drawn against the data.
 
 Outputs in ``examples/gallery/out/allen_cahn/``:
 
@@ -33,8 +30,6 @@ from kd.viz.style import SAVE_DPI
 
 OUT = Path(__file__).parent / "out" / "allen_cahn"
 SEED = int(sys.argv[1])
-SEARCH = {"generations": 150, "population": 20, "maxit": 15, "str_iters": 15}
-D_TOL = 0.3
 FPS, MAX_FRAMES = 12, 60
 # judge_law thresholds: the u_xx coefficient is 0.003 of the u and u^3 ones,
 # so the trimming threshold sits below that ratio; coefficients within 5 %.
@@ -49,10 +44,8 @@ environment = environment_fingerprint()
 # 1. Data: the bundled Allen-Cahn benchmark, noise-free.
 dataset = kd.load_allen_cahn()
 
-# 2. Discovery: SGA with the recovery test's settings.
-model = kd.Model(algorithm="sga", seed=SEED, d_tol=D_TOL, verbose=False, **SEARCH).fit(
-    dataset
-)
+# 2. Discovery: SGA with its default settings.
+model = kd.Model(algorithm="sga", seed=SEED, verbose=False).fit(dataset)
 result = model.result_
 terms = [term for term, _ in result.equation.terms]
 coefficients = [float(scalar.value) for _, scalar in result.equation.terms]
@@ -108,7 +101,7 @@ record = {
     "seed": SEED,
     "config": result.config,
     "device": str(dataset.get_field(dataset.lhs_field).device),
-    "budget": {"generations": SEARCH["generations"]},
+    "budget": {"generations": result.iterations},
     "iterations": result.iterations,
     "early_stopped": result.early_stopped,
     "cost": result.run_record.to_dict()["cost"],

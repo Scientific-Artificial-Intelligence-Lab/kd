@@ -3247,7 +3247,7 @@ wheels = [
 
 [[package]]
 name = "sail-kd"
-version = "0.10.0"
+version = "0.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "h5py" },
@@ -3318,11 +3318,11 @@ requires-dist = [
     { name = "langchain", marker = "extra == 'agent'", specifier = ">=1.3,<2" },
     { name = "langchain-anthropic", marker = "extra == 'agent'", specifier = ">=1.5" },
     { name = "langchain-openai", marker = "extra == 'agent'", specifier = ">=1.0" },
-    { name = "matplotlib", specifier = ">=3.10.8" },
+    { name = "matplotlib", specifier = ">=3.10" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "openai", specifier = ">=1.40" },
     { name = "openpyxl", specifier = ">=3.1" },
-    { name = "psutil", specifier = ">=6.0" },
+    { name = "psutil", specifier = ">=5.9" },
     { name = "pysindy", specifier = ">=2.1,<3" },
     { name = "pysr", marker = "extra == 'pysr'", specifier = ">=1.5,<2" },
     { name = "sail-kd", extras = ["pysr", "agent", "ui"], marker = "extra == 'all'" },

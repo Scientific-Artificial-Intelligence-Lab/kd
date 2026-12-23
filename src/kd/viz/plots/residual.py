@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 
 from kd.viz._result_data import _fit_target_label, _sketch_fit_note
 from kd.viz.axes import integer_ticks
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _HISTOGRAM_BINS = 30
+_HISTOGRAM_TICK_INTERVALS = 4
 
 _STATS_HEADROOM = 1.45
 
@@ -117,6 +119,8 @@ def _render_histogram(
         linewidth=0.6,
     )
     ax.set_xlim(-xlim, xlim)
+
+    ax.xaxis.set_major_locator(MaxNLocator(_HISTOGRAM_TICK_INTERVALS))
 
 
     ax.set_ylim(0.0, float(np.max(counts)) * _STATS_HEADROOM)

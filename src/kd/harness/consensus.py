@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from kd.core.equation.signature import LawSignature
 from kd.core.equation.types import Form, LhsSpec
@@ -302,6 +302,8 @@ class DatasetConsensus:
     classes: tuple[ConsensusClass, ...]
     adjacency: tuple[ClassAdjacency, ...]
     instrument_stability: tuple[InstrumentStability, ...]
+    denoising: Mapping[str, Any] | None = None
+    other_input_entries: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

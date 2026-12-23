@@ -32,7 +32,7 @@ from kd.data.trajectory_table import (
 from kd.models import FieldModel, FieldModelTrainer, TrainingResult
 
 FORMAT = "kd-trajectory-regression-v1"
-_PROJECTION_PREFIX = "ode-regression-v1:"
+PROJECTION_PREFIX = "ode-regression-v1:"
 NumericArrays = dict[str, NDArray[np.float64]]
 
 
@@ -194,7 +194,7 @@ class TrajectoryRegression:
             "state_source": state_source,
             "trim": trim,
         }
-        name = _PROJECTION_PREFIX + _numeric_digest(projection, {"X": x, "y": y})
+        name = PROJECTION_PREFIX + _numeric_digest(projection, {"X": x, "y": y})
         self._projections[name] = {
             "id": name,
             "target_state": target_state,

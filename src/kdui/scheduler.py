@@ -12,10 +12,12 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import TypeVar
 
 import psutil
+from pydantic import ValidationError
 
 from kdui import jobstore
 from kdui.jobstore import Boot, DerivedState, JobFiles
@@ -23,6 +25,8 @@ from kdui.models import (
     QUEUE_OF_KIND,
     CapabilitySnapshot,
     FitRequest,
+    FitSettings,
+    ForwardErrorResult,
     JobDetail,
     JobKind,
     JobLimits,
@@ -41,13 +45,15 @@ from kdui.models import (
     QueueStatus,
     StoredJob,
     SupervisorStarted,
+    VerificationCheck,
     VerifyRequest,
+    VerifyResult,
     WaitingCode,
     WaitingReason,
     WorkerEnded,
     WorkerStarted,
 )
-from kdui.settings import GIB, Settings
+from kdui.settings import GIB, Settings, Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +217,28 @@ def _windows_breakaway_allowed(cwd: Path) -> bool:
     return True
 
 
+def cached_snapshot(workspace: Workspace) -> CapabilitySnapshot | None:
+    path = workspace.capabilities_file
+    if not path.exists():
+        return None
+    try:
+        snapshot = CapabilitySnapshot.model_validate_json(
+            path.read_text(encoding="utf-8")
+        )
+    except ValidationError:
+        return None
+    return snapshot if snapshot.kd_version == version("sail-kd") else None
+
+
+def _fit_settings(fit: FitRequest) -> FitSettings:
+    return FitSettings(
+        mode=fit.mode,
+        params=fit.params,
+        preprocessing=fit.preprocessing,
+        coefficients=fit.coefficients,
+    )
+
+
 class Scheduler:
 
     def __init__(
@@ -219,6 +247,7 @@ class Scheduler:
         self.settings = settings
         self.supervisor_argv = tuple(supervisor_argv)
         self._lock = threading.RLock()
+        self._forward_errors: dict[str, ForwardErrorResult | None] = {}
         self._children: list[subprocess.Popen[bytes]] = []
         self._breakaway: bool | None = None
 
@@ -253,14 +282,8 @@ class Scheduler:
         ]
         return sorted(jobs, key=lambda job: (job.stored.created_at, job.job_id))
 
-    def _snapshot(self) -> CapabilitySnapshot | None:
-        path = self.settings.workspace.capabilities_file
-        if not path.exists():
-            return None
-        return CapabilitySnapshot.model_validate_json(path.read_text(encoding="utf-8"))
-
     def memory_cap_kind(self) -> MemoryCapKind | None:
-        snapshot = self._snapshot()
+        snapshot = cached_snapshot(self.settings.workspace)
         return None if snapshot is None else snapshot.environment.memory_cap_kind
 
 
@@ -446,6 +469,8 @@ class Scheduler:
             self._reap()
             jobs = self._read_all()
             self._enforce_orphans(jobs)
+            if self._queue_forward_checks(jobs):
+                jobs = self._read_all()
             while True:
                 memory = self._memory(jobs)
                 plan = self._plan(jobs, memory)
@@ -458,6 +483,30 @@ class Scheduler:
                     return
                 self._launch(ready[0], memory)
                 jobs = self._read_all()
+
+    def _queue_forward_checks(self, jobs: list[_Job]) -> bool:
+        checked = {
+            job.stored.request.run_id
+            for job in jobs
+            if isinstance(job.stored.request, VerifyRequest)
+            and VerificationCheck.FORWARD_ERROR in job.stored.request.checks
+        }
+        due = [
+            job.job_id
+            for job in jobs
+            if job.stored.forward_check
+            and job.state in (JobState.COMPLETED, JobState.BUDGET_STOPPED)
+            and job.job_id not in checked
+        ]
+        for run_id in due:
+            self.submit(
+                VerifyRequest(
+                    run_id=run_id,
+                    checks=[VerificationCheck.FORWARD_ERROR],
+                    max_seconds=self.settings.forward_check_seconds,
+                )
+            )
+        return bool(due)
 
     def reconcile(self) -> None:
         with self._lock:
@@ -529,6 +578,7 @@ class Scheduler:
             lineage=lineage,
             prior_knowledge=prior,
             reference_in_report=reference,
+            forward_check=isinstance(request, FitRequest),
             warnings=self._job_warnings(request, cap, memory, snapshot),
         )
 
@@ -537,7 +587,7 @@ class Scheduler:
     ) -> list[JobSummary]:
         with self._lock:
             memory = self._memory(self._read_all())
-            snapshot = self._snapshot()
+            snapshot = cached_snapshot(self.settings.workspace)
             requests: list[JobRequest] = (
                 [request.model_copy(update={"seeds": [seed]}) for seed in request.seeds]
                 if isinstance(request, FitRequest)
@@ -600,7 +650,9 @@ class Scheduler:
             dataset_id=None if fit is None else fit.dataset_id,
             algorithm=None if fit is None else fit.algorithm,
             seed=None if fit is None else fit.seeds[0],
+            settings=None if fit is None else _fit_settings(fit),
             run_id=run_id,
+            forward_error=self._forward_error(job),
             progress=self._progress(files),
             limits=JobLimits(
                 memory_cap_bytes=stored.memory_cap_bytes,
@@ -618,6 +670,15 @@ class Scheduler:
                 )
             ),
         )
+
+    def _forward_error(self, job: _Job) -> ForwardErrorResult | None:
+        if job.stored.kind is not JobKind.VERIFY or not job.files.has_result:
+            return None
+        if job.job_id not in self._forward_errors:
+            result = jobstore.read_result(self.settings.workspace.job_dir(job.job_id))
+            assert isinstance(result, VerifyResult)
+            self._forward_errors[job.job_id] = result.forward_error
+        return self._forward_errors[job.job_id]
 
     @staticmethod
     def _ended_at(job: _Job) -> datetime | None:

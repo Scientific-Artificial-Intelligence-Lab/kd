@@ -13,7 +13,7 @@ from kd.core.safety import safe_div, safe_exp, safe_log
 
 
 
-_POWER_CLAMP = 1e6
+POWER_CLAMP = 1e6
 
 
 
@@ -144,7 +144,7 @@ class FunctionRegistry:
         return [name for name, info in self._functions.items() if info.arity == arity]
 
     @classmethod
-    def create_default(cls) -> "FunctionRegistry":
+    def create_default(cls, *, plain_powers: bool = False) -> "FunctionRegistry":
         reg = cls()
 
 
@@ -160,8 +160,8 @@ class FunctionRegistry:
         reg.register("log", safe_log, arity=1)
         reg.register("sqrt", torch.sqrt, arity=1)
         reg.register("neg", _neg, arity=1)
-        reg.register("n2", _square, arity=1)
-        reg.register("n3", _cube, arity=1)
+        reg.register("n2", _raw_square if plain_powers else _square, arity=1)
+        reg.register("n3", _raw_cube if plain_powers else _cube, arity=1)
         reg.register("recip", _recip, arity=1)
         reg.register("lap", _lap_stub, arity=1)
 
@@ -209,12 +209,12 @@ def _neg(x: Tensor) -> Tensor:
 
 
 def _square(x: Tensor) -> Tensor:
-    x_c = torch.clamp(x, min=-_POWER_CLAMP, max=_POWER_CLAMP)
+    x_c = torch.clamp(x, min=-POWER_CLAMP, max=POWER_CLAMP)
     return x_c * x_c
 
 
 def _cube(x: Tensor) -> Tensor:
-    x_c = torch.clamp(x, min=-_POWER_CLAMP, max=_POWER_CLAMP)
+    x_c = torch.clamp(x, min=-POWER_CLAMP, max=POWER_CLAMP)
     return x_c * x_c * x_c
 
 

@@ -267,13 +267,6 @@ def _render_1d_slices(
 
 
             note = _pred_range_note(pred_display, ylim)
-        else:
-            assert (
-                no_pred_reason is not None
-            )
-            _add_warning_text(
-                ax, textwrap.fill(no_pred_reason, width=_WARNING_WRAP_WIDTH)
-            )
 
         title = (
             f"{time_axis} = {t_val:.3g}{div_tag}"
@@ -285,8 +278,15 @@ def _render_1d_slices(
         ax.set_xlabel(s_name)
         if col == 0:
             ax.set_ylabel(dataset.lhs_field)
-            ax.legend(loc="upper left")
 
+
+    legend = fig.legend(
+        *axes_arr[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=2
+    )
+    if no_pred_reason is not None:
+        reason = textwrap.fill(no_pred_reason, width=_WARNING_WRAP_WIDTH * n_cols)
+        legend.set_title(reason)
+        legend.get_title().set(fontsize=SMALL_FONTSIZE, color=WARNING_INK)
     return fig
 
 
@@ -381,16 +381,3 @@ def _render_2d_slices(
     field_rows = 1 if pred_field is None else 2
     _scale_colorbar(images, list(axes_arr[:field_rows].flat))
     return fig
-
-
-def _add_warning_text(ax: Axes, msg: str) -> None:
-    ax.text(
-        0.5,
-        0.95,
-        msg,
-        transform=ax.transAxes,
-        ha="center",
-        va="top",
-        fontsize=SMALL_FONTSIZE,
-        color=WARNING_INK,
-    )

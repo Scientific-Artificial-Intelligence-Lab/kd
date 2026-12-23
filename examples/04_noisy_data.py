@@ -1,42 +1,50 @@
-"""Example 04 - Noisy real-world data: finite-difference vs autograd.
+"""Example 04 - Noisy real-world data: what KD does with the noise.
 
-When data is noisy (e.g. lab measurements), naive finite-difference
-derivatives blow up the noise: on this 5% noisy field u_x and u_xx are
-dominated by it, and the search settles on a term with no derivative in it
-at all. Autograd-based derivatives fit a neural-network surrogate to the
-samples and differentiate that instead, which is why the true law is
-recoverable here.
+Finite differences amplify noise: on this field with 5% noise, u_x and u_xx
+are dominated by it, and a search on the data as given settles on a term with
+no derivative in it at all. ``kd.Model.fit`` therefore looks for noise first.
+When it finds some, it searches a denoised copy of the field, says so in a
+``NoisyDataWarning``, keeps the copy as ``model.denoising_`` and records the
+strength in the result. ``denoise=False`` turns this off.
 
-This example takes clean Burgers data, adds 5% Gaussian noise, then runs
-the same SGA search twice: ``derivatives='finite_diff'`` vs
-``derivatives='autograd'``.
+``kd.network_smooth`` is another way: it fits a neural network to the samples
+and returns the values of the network on the same grid. The search then takes
+finite differences of those values.
 
-What it prints at the budget below (seed 0, measured 2026-09-18):
+This example takes clean Burgers data, adds Gaussian noise of 5% of the
+largest value (11% of the standard deviation), then runs the same SGA search
+three times: on finite differences of the data as given (``denoise=False``), of
+the denoised copy (the defaults), and of the values of a fitted network.
 
-  finite_diff u_t = -1.102*u (-1.103*u under single-threaded BLAS)
-  autograd u_t = -0.9355*u*u_x + 0.09737*u_x_x
+What it prints (seed 1):
 
-against the ground truth ``u_t = -u*u_x + 0.1*u_xx``.
+  data as given u_t = -1.102*u
+  denoised copy u_t = 0.101*u_xx - 0.4878*(u**2)_x
+  network u_t = -0.9558*u*u_x + 0.09728*u_xx
 
-Two measurements behind that budget, both on this dataset:
+against the ground truth ``u_t = -u*u_x + 0.1*u_xx`` (``(u**2)_x`` is
+``2*u*u_x``).
 
-  - The surrogate has to be trained far enough. At
-    ``autograd_train_epochs=500`` the autograd run returns
-    ``-1.717*x/(-u**2 + x/u)``, built from ``u`` and the coordinate ``x`` with
-    no derivative in it, so both modes are wrong; 3000 is where the true law
-    wins.
-  - Recovery is still seed-dependent: seeds 1 and 2 return ``-1.118*u`` and
-    ``-1.1*u``, and neither 5000 epochs nor a 60x30 search recovers the true
-    law on them (at 60x30 they return different wrong expressions, one of
-    them a five-term bloat). A single run on noisy data does not settle
-    whether a law is recoverable.
+Measured with search seeds 0 to 19 on this dataset, and with 20 draws of the
+noise. A run counts when it returns the two true terms and nothing else, with
+coefficients within 8% of the truth:
+
+  - Denoised copy: 18 of 20 seeds and 19 of 20 draws.
+  - Network: 20 of 20 seeds and 20 of 20 draws. The result depends on the number
+    of training epochs; the default denoising needs no such choice.
+  - Data as given: none of the 20 seeds.
+  - How much noise can be removed depends on the data: a field with steep
+    fronts loses its true law at a lower noise level than this one.
 
 Run: python examples/04_noisy_data.py
 """
 
+from dataclasses import replace
+
 import torch
 
 import kd
+from kd.models import DLGA_NN_1
 
 # 1. Generate clean Burgers data and add 5% noise.
 torch.manual_seed(0)
@@ -57,36 +65,23 @@ dataset = kd.PDEDataset.from_arrays(
 )
 kd.preview(dataset)
 
-# 2. Fit twice - once with FD, once with autograd.
-print("\n--- Finite-difference derivatives ---")
-fd = kd.Model(
-    algorithm="sga",
-    generations=40,
-    population=15,
-    derivatives="finite_diff",
-    seed=0,
-    verbose=False,
-).fit(dataset)
-print(f"Discovered: {fd.result_.equation}")
-print(f"Best AIC: {fd.best_score_:.4f}")
+# 2. Fit three times: the data as given, the denoised copy, a fitted network.
+print("\n--- Finite differences of the data as given (denoise=False) ---")
+raw = kd.Model(algorithm="sga", denoise=False, seed=1, verbose=False).fit(dataset)
+print(f"Discovered: {raw.result_.equation}")
 
-print("\n--- Autograd (NN surrogate) derivatives ---")
-# ``autograd_train_epochs`` is an honest fixed-step budget: the surrogate trains
-# exactly this many epochs. 3000 is what this 5% noisy field needs (the module
-# docstring records the 500-epoch result); noisier or higher-resolution data
-# wants more. To stop automatically once the surrogate plateaus, add
-# ``autograd_train_patience=...`` + ``autograd_train_val_ratio=...``
-# (early stopping needs a validation split).
-ag = kd.Model(
-    algorithm="sga",
-    generations=40,
-    population=15,
-    derivatives="autograd",
-    autograd_train_epochs=3000,
-    seed=0,
-    verbose=False,
-).fit(dataset)
-print(f"Discovered: {ag.result_.equation}")
-print(f"Best AIC: {ag.best_score_:.4f}")
+print("\n--- Finite differences of the denoised copy (defaults) ---")
+auto = kd.Model(algorithm="sga", seed=1, verbose=False).fit(dataset)
+removed = auto.denoising_.fields["u"]
+print(f"Noise: {removed.noise_level:.1%} of the standard deviation of u")
+print(f"Discovered: {auto.result_.equation}")
+
+print("\n--- Finite differences of the values of a fitted neural network ---")
+# ``DLGA_NN_1`` is the network DLGA trains before its search, for 50,000 epochs
+# there and 3000 here. More noise or a finer grid needs more epochs.
+recipe = replace(DLGA_NN_1, max_epochs=3000)
+network = kd.network_smooth(dataset, recipe=recipe, seed=1)
+net = kd.Model(algorithm="sga", seed=1, verbose=False).fit(network.dataset)
+print(f"Discovered: {net.result_.equation}")
 
 print(f"\nGround truth: {dataset.ground_truth}")

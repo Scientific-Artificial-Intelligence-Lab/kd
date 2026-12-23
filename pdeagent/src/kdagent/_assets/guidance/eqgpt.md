@@ -1,5 +1,7 @@
-Set `sparsity_alpha` explicitly. Evolution uses 0.02 in the supplied presets;
-steady uses 1.0. The penalty multiplies reward by `1 - alpha*log10(k)`.
+On a grid `sparsity_alpha` has a default. Lower it, for example to a tenth, when
+a small term is missing from the equation, and raise it when small extra terms
+appear. The steady presets use 1.0. The penalty multiplies reward by
+`1 - alpha*log10(k)`.
 For steady data use `steady=true`, `steady_activation="sin"`,
 `start_words=["S"]`, `sparsity_alpha=1.0`, without boundary deletion or polar
 evaluation. Steady preparation retrains a 50000-epoch surrogate on every call,

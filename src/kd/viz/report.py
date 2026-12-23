@@ -9,12 +9,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import sympy
 from jinja2 import Environment, FileSystemLoader
 
-from kd.core.expr.sympy_bridge import to_latex
+from kd.core.expr.sympy_bridge import expression_text, to_latex
 from kd.core.jsonsafe import JSON_INDENT_SPACES
+from kd.data.denoising import DENOISE_CONFIG_KEY
+from kd.data.trajectory_regression import PROJECTION_PREFIX
 from kd.viz._math_svg import MathTypesetError, math_svg
-from kd.viz._result_data import _sketch_fit_note
+from kd.viz._result_data import _coefficients_word, _equation_lhs, _sketch_fit_note
 from kd.viz.equation_display import (
     STRUCTURE_ONLY_NOTE,
     EquationDisplay,
@@ -33,51 +36,49 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 
 _FIGURE_DESCRIPTIONS = {
-    "convergence": ("Read the best native score reached at each search iteration."),
+    "convergence": "The best score reached after each iteration of the search.",
     "term_presence": (
-        "Track active fitted terms among the recorded top-k distinct structures. "
-        "Targets remain separate; gray columns have no eligible candidates."
+        "The terms in the best equations of each iteration. A row is a term, a "
+        "column is an iteration, and a filled cell means that at least one of "
+        "those equations contains the term. Gray columns had no valid equation."
     ),
     "search_score_distribution": (
-        "Read the median, interquartile range and min-max native scores of the "
-        "best representatives of the selected distinct structures. These bands "
-        "describe the top-k selection, not the entire population."
+        "The scores of the best equations of each iteration: their median, middle "
+        "half and full range. Only the best equations are counted, not all "
+        "candidates of the iteration."
     ),
     "parity": (
-        "Compare predicted and observed targets against the diagonal of exact "
-        "agreement."
+        "Predicted against observed values of the left-hand side. Points on the "
+        "diagonal agree exactly."
     ),
-    "equation": (
-        "Read the published equation with its fitted coefficients and active terms."
-    ),
+    "equation": "The discovered equation with its fitted coefficients.",
     "equation_tree": (
-        "Read the operators and derivatives that compose the published equation."
+        "The operators and derivatives that make up the discovered equation."
     ),
-    "coefficient_bar": (
-        "Compare the magnitudes and signs of the active fitted coefficients."
-    ),
+    "coefficient_bar": "The fitted coefficients with their sign and size.",
     "residual": (
-        "Read the distribution and spatial pattern of predicted minus "
-        "observed target values."
+        "Predicted minus observed values of the left-hand side: how often each "
+        "size occurs, and where on the grid it occurs."
     ),
     "field_comparison": (
-        "Compare the measured field with forward integration of the "
-        "discovered equation and their difference."
+        "The observed field, the field obtained by integrating the discovered "
+        "equation from the first observed time, and their difference."
     ),
     "pde_residual_field": (
-        "Compare the fitted derivative target with the equation prediction "
-        "and their residual, without forward integration."
+        "The left-hand side computed from the data, the right-hand side of the "
+        "discovered equation, and their difference. Nothing is integrated here."
     ),
     "time_slices": (
-        "Compare measured and integrated fields at the labeled observation times."
+        "Observed and integrated field at a few times; dashed lines are the "
+        "integrated equation."
     ),
-    "error_heatmap": (
-        "Locate the signed field error from forward integration at the "
-        "labeled physical coordinates."
-    ),
+    "error_heatmap": ("Integrated minus observed field over space and time."),
     "pareto_front_table": (
-        "Compare candidate complexity, loss and fitted outer scale alongside "
-        "each expression."
+        "The best equation found at each complexity, with its loss. With a scale, "
+        "the equation is that number times the expression. A list of terms stands "
+        "for their sum, with coefficients that are fitted afterwards and are not "
+        "listed; the same terms found at several complexities are one row, at the "
+        "lowest."
     ),
 }
 
@@ -234,18 +235,37 @@ class _TermRow:
     truth: str
 
 
+def _dataset_title(result: ExperimentResult) -> str:
+    if result.dataset_name.startswith(PROJECTION_PREFIX):
+        return f"trajectory data for {result.lhs_label}"
+    return result.dataset_name
+
+
 def _run_sentence(result: ExperimentResult) -> str:
-    parts = [f"{_display_algorithm(result)} on {result.dataset_name}"]
+    parts = [f"{_display_algorithm(result)} on {_dataset_title(result)}"]
     seed = result.config.get("seed")
     if seed is not None:
         parts.append(f"seed {seed}")
-    plural = "" if result.iterations == 1 else "s"
-    length = f"{result.iterations} iteration{plural}"
-    parts.append(f"{length}, stopped early" if result.early_stopped else length)
+
+    if result.iterations != 1:
+        parts.append(f"{result.iterations} iterations")
+    if result.early_stopped:
+        parts.append("stopped early")
     provider = _PROVIDER_WORDS.get(str(result.config.get("provider_kind")))
     if provider is not None:
         parts.append(provider)
-    return ", ".join(parts) + "."
+    sentence = ", ".join(parts) + "."
+    denoised = result.config.get(DENOISE_CONFIG_KEY)
+    if denoised is None:
+        return sentence
+    removed = " and ".join(
+        f"{100 * field['noise_level']:.2g}% noise from {name}"
+        for name, field in denoised["fields"].items()
+    )
+    return (
+        f"{sentence} KD removed {removed} before the search; the scores and "
+        "figures on this page refer to the denoised data."
+    )
 
 
 def _law_text(result: ExperimentResult, display: EquationDisplay) -> _MathText:
@@ -257,13 +277,24 @@ def _law_text(result: ExperimentResult, display: EquationDisplay) -> _MathText:
         return _math_text(expression_display(result.best_expression).text, display.text)
     formatted = _fitted_formatted(result)
     assert formatted is not None
-    return _math_text(f"{formatted.lhs} = {formatted.rhs}", display.text)
+    return _math_text(
+        f"{formatted.lhs} = {expression_text(formatted.rhs)}", display.text
+    )
 
 
-def _truth_text(truth: str) -> _MathText:
-    display = expression_display(truth)
+def _truth_text(truth: str, target: str) -> _MathText:
+    from kd.viz.plots.equation_card import solved_for
+
+    display = expression_display(truth, sig_figs=0)
     if display.degraded:
         return _MathText(truth, None)
+    if truth.count("=") == 1 and truth.split("=")[0].strip() != target:
+        solved = solved_for(truth, target)
+        if solved is not None:
+            return _math_text(
+                f"{target} = {expression_text(solved)}",
+                f"{to_latex(target)} = {sympy.latex(solved)}",
+            )
     tex = " = ".join(to_latex(part.strip()) for part in truth.split("=", 1))
     return _math_text(display.text, tex)
 
@@ -328,6 +359,7 @@ def generate_report(
     config = _display_config(result.config)
 
     html = template.render(
+        dataset_title=_dataset_title(result),
         dataset_name=result.dataset_name,
         algorithm_name=_display_algorithm(result),
         run_sentence=_run_sentence(result),
@@ -336,8 +368,13 @@ def generate_report(
 
         law=_law_text(result, expression),
         law_note=expression.note,
-        truth=None if ground_truth is None else _truth_text(ground_truth),
+        truth=(
+            None
+            if ground_truth is None
+            else _truth_text(ground_truth, _equation_lhs(result))
+        ),
         term_rows=term_rows,
+        coefficients_word=_coefficients_word(result),
         term_notes=term_notes,
         best_score=f"{result.best_score:.6g}",
 

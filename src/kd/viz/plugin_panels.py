@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 import numpy as np
 
 from kd.core.jsonsafe import finite_or_none
-from kd.viz.axes import integer_ticks
+from kd.viz.axes import integer_ticks, value_axis
 from kd.viz.extension import PlotInfo
 from kd.viz.gap_notes import (
     GapVocabulary,
     annotate_gaps,
     band_measured_flags,
+    is_measured,
     measured_flags,
 )
 from kd.viz.style import (
@@ -64,9 +65,16 @@ class PanelSet:
     def __init__(self, panels: Sequence[Panel]) -> None:
         self._panels: dict[str, Panel] = {panel.name: panel for panel in panels}
 
-    def list_plot_infos(self) -> list[PlotInfo]:
+    def list_plot_infos(self, recorder: VizRecorder | None = None) -> list[PlotInfo]:
         return [
-            PlotInfo(name=panel.name, title=panel.title, description=panel.description)
+            PlotInfo(
+                name=panel.name,
+                title=panel.title,
+                description=panel.description,
+                has_data=recorder is None
+                or not isinstance(panel, SurrogateCurvePanel)
+                or panel.train_key in recorder.keys(),
+            )
             for panel in self._panels.values()
         ]
 
@@ -238,6 +246,9 @@ class SeriesPanel:
             _plot_index_curve(ax, mask_for_log(plotted))
         else:
             _plot_index_curve(ax, mask_non_finite(plotted))
+            measured = [value for value in plotted if is_measured(value)]
+            if measured and not self.count_axis:
+                value_axis(ax, measured)
         if self.count_axis:
 
 
@@ -268,6 +279,7 @@ class BandPanel:
     title: str
     description: str
     metrics: tuple[str, ...]
+    labels: tuple[str, ...]
     x_label: str
     ylabel: str
     gaps: GapVocabulary
@@ -287,14 +299,16 @@ class BandPanel:
         ax.set_title(self.title)
         if width == 0:
             return draw_no_data(ax, self.name, no_data_reason(recorder))
-        for index, metric in enumerate(self.metrics):
+        for index, (metric, label) in enumerate(
+            zip(self.metrics, self.labels, strict=True)
+        ):
             padded = pad_series(by_metric[metric], width)
 
 
             _plot_index_curve(
                 ax,
                 mask_non_finite(padded),
-                label=metric,
+                label=label,
                 color=SERIES[index % len(SERIES)],
                 linestyle=SERIES_DASHES[index % len(SERIES_DASHES)],
             )
@@ -316,6 +330,13 @@ class BandPanel:
         }
 
 
+
+SURROGATE_CAPTION = (
+    "Loss of the neural network that was fitted to the data before the search, on "
+    "a logarithmic axis: on the training points and, if some points were held out, "
+    "on those. The dashed line marks the epoch with the best held-out loss. The "
+    "search takes its derivatives from this network."
+)
 _SURROGATE_X_LABEL = "Epoch"
 _SURROGATE_Y_LABEL = "MSE loss"
 _SURROGATE_TRAIN_LABEL = "train"

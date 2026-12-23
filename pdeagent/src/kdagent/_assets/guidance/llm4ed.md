@@ -9,7 +9,9 @@ call that passes those three is refused, and `max_llm_calls_per_propose`,
 the run's limits.
 
 Search admits provider calls up to `max_llm_calls_per_run` (default 200),
-roughly four per generation. Each call may retry connection, timeout, rate
+roughly four per generation. A call that omits `generations` can use the whole
+allowance; the endpoint charges for its calls or counts them against a quota,
+so pass a smaller `generations` to spend less. Each call may retry connection, timeout, rate
 limit, server or empty-response failures up to five times, so one admitted
 call can make six transport attempts; this budget is not a billing count. `max_evaluations` does not limit these calls;
 wall time grows with endpoint latency times calls. The coefficient gate

@@ -132,7 +132,7 @@ from kdagent.episode_worker import (
     run_isolated_smooth,
     run_isolated_task,
 )
-from kdagent.cards import DEFAULT_GENERATIONS, DEFAULT_SEED
+from kdagent.cards import DEFAULT_SEED
 from kdagent.config import LLM4ED_LIMITS, Llm4edConfig
 from kdagent.prompt_text import (
     LLM4ED_OFF,
@@ -190,9 +190,10 @@ from kdagent.data_source import (
     raw_fingerprint,
     resolve_input,
     root_ref,
-    savgol_ref,
     save_input,
+    savgol_ref,
     sealed_input_failure,
+    search_facade_params,
     spell_modes,
 )
 from kdagent.state import ANSWER, Answer
@@ -1974,19 +1975,29 @@ def _tool_message(payload: dict[str, Any], name: str, tool_call_id: str) -> Tool
     )
 
 
-def _spends_generations(schema: dict[str, Any] | None) -> bool:
-    """Whether this algorithm consumes ``generations`` anywhere.
+def _default_generations(
+    schema: dict[str, Any], params: dict[str, Any], *, table: bool
+) -> int | None:
+    """The ``generations`` kd runs when a call omits it, or None for an
+    algorithm that spends none.
 
     Read off the schema rather than branched on the algorithm name, so adding an
-    instrument to kd still needs no change here. An unregistered name answers
-    ``True``: the facade's own algorithm check is the one that should report it.
+    instrument to kd still needs no change here: the mode that this input
+    (``table`` for a tabular one) and the call's ``params`` select may declare its
+    own number, else it is the published facade default.
     """
-    if schema is None:
-        return True
-    return any(
-        row["name"] == "generations" and row["effect"] != "unused"
-        for row in schema["facade_params"]
+    row = next(row for row in schema["facade_params"] if row["name"] == "generations")
+    if row["effect"] == "unused":
+        return None
+    topology = "tabular" if table else "grid"
+    declared = (
+        mode["default_overrides"]["generations"]
+        for mode in schema["modes"]
+        if topology in mode["topologies"]
+        and "generations" in mode["default_overrides"]
+        and all(params.get(k, v) == v for k, v in mode["config_values"].items())
     )
+    return cast(int, next(declared, row["default"]))
 
 
 
@@ -2012,8 +2023,9 @@ _CONTROLLER_PARAMS: Final[frozenset[str]] = _TOOL_ARGUMENT_PARAMS | {
 def _controller_param_refusal(requested: dict[str, Any]) -> dict[str, Any] | None:
     """The refusal of a `params` entry the controller sets itself, or None;
     `PlanEntry` would refuse it too, but in kd's words and after the call's
-    other checks."""
-    keys = sorted(_CONTROLLER_PARAMS & requested.keys())
+    other checks. The exception is `denoise`, which kd's plans may carry and
+    this controller does not offer (`data_source.search_facade_params`)."""
+    keys = sorted((_CONTROLLER_PARAMS | {"denoise"}) & requested.keys())
     if not keys:
         return None
     reasons = []
@@ -2024,6 +2036,11 @@ def _controller_param_refusal(requested: dict[str, Any]) -> dict[str, Any] | Non
             reasons.append(
                 "'device' is not a search parameter: the run fixes the device "
                 "every search runs on (kd-agent --device)"
+            )
+        elif key == "denoise":
+            reasons.append(
+                "a search runs on its input as registered; smooth_input makes "
+                "a smoothed input to search instead"
             )
         else:
             reasons.append(f"the controller sets {key!r} itself")
@@ -2393,7 +2410,7 @@ def _collected_controls(
     """Record consumed facade controls at invocation, outside plugin settings."""
     return {
         param["name"]: deepcopy(kwargs.get(param["name"], param["default"]))
-        for param in schema["facade_params"]
+        for param in search_facade_params(schema)
         if param["config_field"] is None
     }
 
@@ -6702,9 +6719,8 @@ def make_tools(session: Session) -> list[Callable[..., Any]]:
                 run's and a limit above the run's; and the keys the
                 controller sets itself (such as `seed`, the checkpoint
                 controls and `device`). Omitting the instrument's
-                generation count gets you a small default, which is
-                smaller than kd's own; pass one explicitly when you want
-                a different one.
+                generation count runs the default on its card; pass one
+                explicitly when you want a different one.
             seed: Random seed. Omitting it on a fresh call runs seed 0.
                 Omitting it on a resumed call inherits the parent segment's
                 seed, so a zero-change continuation needs nothing here; an
@@ -7247,13 +7263,6 @@ def make_tools(session: Session) -> list[Callable[..., Any]]:
             model_kwargs = dict(requested)
             defaults_applied: dict[str, Any] = {}
             schema = schema_of(algorithm)
-
-
-
-
-            if "generations" not in model_kwargs and _spends_generations(schema):
-                model_kwargs["generations"] = DEFAULT_GENERATIONS
-                defaults_applied["generations"] = DEFAULT_GENERATIONS
             if algorithm == "llm4ed":
                 _apply_llm4ed(
                     cast(Llm4edConfig, session.llm4ed), model_kwargs, defaults_applied
@@ -7493,6 +7502,16 @@ def make_tools(session: Session) -> list[Callable[..., Any]]:
                         )
                     ],
                 )
+
+
+
+            if schema is not None and "generations" not in model_kwargs:
+                generations = _default_generations(
+                    schema, model_kwargs, table=is_table(input_source)
+                )
+                if generations is not None:
+                    model_kwargs["generations"] = generations
+                    defaults_applied["generations"] = generations
             precision_failure = _search_precision_failure(
                 session,
                 schema,

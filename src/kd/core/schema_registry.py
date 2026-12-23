@@ -24,10 +24,11 @@ SCHEMA_REGISTRY: Final[Mapping[str, SchemaEntry]] = {
     "kd-trajectory-regression-v1": SchemaEntry(1, "kd.data.trajectory_regression"),
     "kd-trajectories-v1": SchemaEntry(1, "kd.data.trajectory"),
     "kd-network-smoothing-v1": SchemaEntry(1, "kd.data.network_smoothing"),
+    "kd-denoise-v1": SchemaEntry(1, "kd.data.denoising"),
 
 
 
-    "kd-fd-v1": SchemaEntry(1, "kd._refit_frame"),
+    "kd-fd-v2": SchemaEntry(2, "kd._refit_frame"),
     "kd-fd2-v1": SchemaEntry(1, "kd._refit_frame"),
     "kd-autograd-v1": SchemaEntry(1, "kd._refit_frame"),
     "kd-weak-v2": SchemaEntry(2, "kd._weak_form"),

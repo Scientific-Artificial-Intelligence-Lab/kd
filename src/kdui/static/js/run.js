@@ -28,12 +28,14 @@ import {
   nativeScore,
   pageHead,
   panel,
+  schemaForm,
   smoothingText,
   statusBadge,
   stopReasonText,
   table,
   toast,
   warningBlock,
+  methodName,
 } from "./ui.js";
 import { linePlot } from "./plots.js";
 
@@ -51,7 +53,7 @@ export async function mount(container, params) {
   const [job, snapshot, labels] = await Promise.all([
     get(`/jobs/${encodeURIComponent(jobId)}`).catch((err) => err),
     loadSnapshot(),
-    loadDatasetLabels(),
+    loadDatasets().then(datasetLabels),
   ]);
   if (!container.isConnected) return;
   container.replaceChildren();
@@ -384,7 +386,7 @@ function bestPanelContent() {
   const reads = h(
     "div",
     { class: "reads best-meta" },
-    h("div", { class: "r" }, h("span", { class: "l" }, score ? `${score.kind}, ${job.algorithm}'s native score (${score.direction === "min" ? "lower" : "higher"} is better)` : "Native score"), h("span", { class: "v" }, score ? fmtNumber(score.value) : "n/a")),
+    h("div", { class: "r" }, h("span", { class: "l" }, score ? `${score.kind}, ${methodName(job.algorithm)}'s native score (${score.direction === "min" ? "lower" : "higher"} is better)` : "Native score"), h("span", { class: "v" }, score ? fmtNumber(score.value) : "n/a")),
     last ? h("div", { class: "r" }, h("span", { class: "l" }, `Found at ${unit.singular}`), h("span", { class: "v" }, String(last.iteration))) : null,
     last && it !== null ? h("div", { class: "r" }, h("span", { class: "l" }, "Unchanged for"), h("span", { class: "v" }, `${it - last.iteration} ${it - last.iteration === 1 ? unit.singular : unit.plural}`)) : null,
   );
@@ -406,7 +408,7 @@ function waitingText() {
 function oneShotContent() {
   return [
     h("header", null, h("h2", null, "Progress")),
-    h("p", { class: "note" }, `${page.job.algorithm} fits once, with no iterations: there is no live score curve. The equation appears when the fit returns.`),
+    h("p", { class: "note" }, `${methodName(page.job.algorithm)} fits once, with no iterations: there is no live score curve. The equation appears when the fit returns.`),
   ];
 }
 
@@ -426,7 +428,7 @@ function drawScore(p) {
   const kind = first ? first.best_score.kind : page.algo ? page.algo.score_kind : "score";
   const direction = first ? first.best_score.direction : page.algo ? page.algo.score_direction : "min";
   p.header.firstChild.textContent = `Best ${kind} by ${unit.singular}`;
-  p.header.lastChild.textContent = `${job.algorithm}'s native score; ${direction === "min" ? "lower" : "higher"} is better`;
+  p.header.lastChild.textContent = `${methodName(job.algorithm)}'s native score; ${direction === "min" ? "lower" : "higher"} is better`;
   const has = page.iters.length > 0;
   p.plot.hidden = !has;
   p.empty.hidden = has;
@@ -514,7 +516,7 @@ function stopContent() {
   const per = it !== null && searchElapsed() ? searchElapsed() / (it + 1) : null;
   const oneShot = page.algo ? page.algo.one_shot : false;
   let soft;
-  if (oneShot) soft = `${job.algorithm} fits once: the stop takes effect only when that fit returns, and the result is then sealed. Status becomes Completed, stopped by you.`;
+  if (oneShot) soft = `${methodName(job.algorithm)} fits once: the stop takes effect only when that fit returns, and the result is then sealed. Status becomes Completed, stopped by you.`;
   else if (job.phase === "starting" || job.phase === "preparing") soft = `Stops at the end of the current ${unit.singular} and seals the result. During ${job.phase === "starting" ? "start-up" : "preparation"} it has no effect until the search begins. Status becomes Completed, stopped by you.`;
   else soft = `Stops at the end of the current ${unit.singular}${per !== null ? ` (this run takes about ${fmtDuration(per)} per ${unit.singular})` : ""} and seals the result as for a completed run. Status becomes Completed, stopped by you, with the result kept; it can be resumed later from its last checkpoint.`;
   const best = page.changes.length ? page.changes[page.changes.length - 1].iteration : null;
@@ -563,11 +565,12 @@ function runContent() {
   ];
   if (job.kind === "fit") {
     pairs.push(["Run id", job.run_id ? h("span", { class: "mono" }, job.run_id) : "assigned at start"]);
-    pairs.push(["Algorithm", [job.algorithm, ", mode ", h("span", { class: "mono" }, req.mode || "chosen by kd")]]);
+    pairs.push(["Method", [methodName(job.algorithm), ", mode ", h("span", { class: "mono" }, req.mode || "chosen by kd")]]);
     pairs.push(["Dataset", [label ? h("span", { class: "mono" }, label) : null, label ? " " : null, h("span", { class: "mono note" }, job.dataset_id)]]);
     pairs.push(["Seed", String(job.seed)]);
     pairs.push(["Device", req.device]);
-    pairs.push(["Smoothing", smoothingText(req.preprocessing.smoothing, req.params.savgol_window) ?? "none"]);
+    pairs.push(["Smoothing", smoothingText(req.preprocessing.smoothing, req.params.savgol_window) ?? (req.params.denoise === false ? "none, the data as loaded" : "automatic: KD removes noise it finds when the mode takes finite differences")]);
+    pairs.push(["Coefficients", req.coefficients === "weak" ? "refitted by the weak form after the search" : "least squares, as the search reports them"]);
     if (job.prior_knowledge) pairs.push(["Sketch", job.prior_knowledge.sketch ? "yes" : "no"]);
     if (req.note) pairs.push(["Note", req.note]);
   }
@@ -684,17 +687,18 @@ export async function loadSnapshot() {
   }
 }
 
-/** dataset_id -> label of the registered datasets; empty when the list cannot be read. */
-export async function loadDatasetLabels() {
-  const labels = new Map();
+/** The registered datasets; empty when the list cannot be read. */
+export async function loadDatasets() {
   try {
-    const list = await get("/datasets");
-    for (const d of list.registered) labels.set(d.dataset_id, d.label);
+    return (await get("/datasets")).registered;
   } catch (err) {
     toast(`The dataset list could not be read (${err.message}).`, "warn");
+    return [];
   }
-  return labels;
 }
+
+/** dataset_id -> label */
+export const datasetLabels = (datasets) => new Map(datasets.map((d) => [d.dataset_id, d.label]));
 
 /** What one iteration of the algorithm is called (Segmentation.unit). */
 export function iterationUnit(algo) {
@@ -702,14 +706,52 @@ export function iterationUnit(algo) {
   return { plural, singular: plural.replace(/s$/, "") };
 }
 
+/** The ModeInfo of the mode a fit request was made for; null without a request or
+ *  when it leaves the mode to kd. */
+export const requestedMode = (request, algo) => (request && algo && algo.modes.find((m) => m.name === request.mode)) || null;
+
 /** The iteration budget of a fit request: kd's facade parameter whose effect is
- *  max_iterations, as requested or its default. null when kd declares none. */
+ *  max_iterations, as requested or the default of the request's mode. null when kd
+ *  declares none, or when the request names no mode and the modes differ. */
 export function iterationBudget(request, algo) {
   if (!request || request.kind !== "fit" || !algo) return null;
   const param = algo.facade_params.find((p) => p.effect === "max_iterations");
   if (!param) return null;
-  const value = param.name in request.params ? request.params[param.name] : param.default;
+  const mode = requestedMode(request, algo);
+  if (!(param.name in request.params) && !mode && algo.modes.some((m) => param.name in m.default_overrides)) return null;
+  const value = request.params[param.name] ?? mode?.default_overrides[param.name] ?? param.default;
   return typeof value === "number" ? value : null;
+}
+
+/** The iterations a run was given, to offer again on a resume: from its sealed record,
+ *  else from its request. null when neither says. */
+export const segmentBudget = (run, algo) => run.cost?.max_iterations ?? iterationBudget(run.request, algo);
+
+/** The parameters "Edit and rerun" starts from: those of the request, or for an outside
+ *  run the configuration and the iteration budget in its record. */
+export function givenParameters(run, algo) {
+  if (run.request) return run.request.params;
+  const budget = algo.facade_params.find((p) => p.effect === "max_iterations");
+  const ran = run.cost?.max_iterations ?? null;
+  return { ...(run.config || {}), ...(budget && ran !== null ? { [budget.name]: ran } : {}) };
+}
+
+/** What the server does with an iteration budget left empty on a resume. */
+export const EMPTY_BUDGET = "as in this run";
+
+/**
+ * The parameters of a resumed run. The form starts from the values the server takes for
+ * every entry that is not submitted: those of the run's request and, for what the request
+ * left out, those the run used (kept, CheckpointList.kept_params). changes(): the entries
+ * that were edited, the only ones to submit.
+ * opts: those of schemaForm.
+ */
+export function resumeParameters(run, algo, kept, opts = {}) {
+  const values = { ...(run.config || {}), ...kept, ...(run.request ? run.request.params : {}) };
+  const form = schemaForm(algo.fields, { ...opts, values, lockNotResumeSafe: true, mode: requestedMode(run.request, algo) });
+  const before = form.values();
+  const changes = () => Object.fromEntries(Object.entries(form.values()).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key])));
+  return { element: form.element, errors: form.errors, changes };
 }
 
 /** POST stop: cancels a queued job, or asks a running fit to stop and keep its result. */

@@ -1,8 +1,14 @@
 
+import math
+
 import torch
 from torch import Tensor
 
 from kd.core import safety_counters as _counters
+
+
+def all_finite(t: Tensor) -> bool:
+    return math.isfinite(t.sum().item()) or bool(torch.isfinite(t).all())
 
 
 def safe_div(a: Tensor, b: Tensor, eps: float = 1e-10) -> Tensor:

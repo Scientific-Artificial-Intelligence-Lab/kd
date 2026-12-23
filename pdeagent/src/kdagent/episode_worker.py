@@ -219,7 +219,8 @@ def _run(request: dict[str, Any], *, started_at: float) -> dict[str, Any]:
     built: list[Any] = []
 
     def keeping_factory(**kwargs: Any) -> Any:
-        model = build(**kwargs)
+
+        model = build(denoise=False, **kwargs)
         built.append(model)
         return model
 
@@ -1032,11 +1033,17 @@ def _verify(request: dict[str, Any], *, started_at: float) -> dict[str, Any]:
                     "max_order": MEASURE_MAX_ORDER,
                 }
             ),
-            "forward": None if forward is None else dataclasses.asdict(forward),
+            "forward": None if forward is None else _forward_reply(forward),
             "forward_max_seconds": budget,
             "failures": failures,
         }
     }
+
+
+def _forward_reply(forward: Any) -> dict[str, Any]:
+    reply = dataclasses.asdict(dataclasses.replace(forward, predicted=None))
+    del reply["predicted"]
+    return reply
 
 
 def _forward_input(dataset: Any, lhs: dict[str, Any] | None) -> Any:
@@ -1082,7 +1089,7 @@ def _selection_forward(request: dict[str, Any], *, started_at: float) -> dict[st
     timing["forward_seconds"] = time.perf_counter() - loaded
     return {
         "value": {
-            "forward": finite_tree(dataclasses.asdict(forward)),
+            "forward": finite_tree(_forward_reply(forward)),
             "forward_max_seconds": budget,
             **timing,
         },

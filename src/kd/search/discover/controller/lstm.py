@@ -183,9 +183,10 @@ class LSTMController(nn.Module):
         if batch_size <= 0:
             raise ValueError("batch_size must be positive.")
         with torch.no_grad():
-            actions, lengths = self._sample_actions(batch_size)
+            actions, lengths, priors = self._sample_actions(batch_size)
         obs = BatchTracker(self.library).compute_obs(actions)
-        priors = self.prior_system.compute_batch(actions, obs)
+        if priors is None:
+            priors = self.prior_system.compute_batch(actions, obs)
         return Batch(actions=actions, obs=obs, priors=priors, lengths=lengths)
 
     def make_neglogp_and_entropy(
@@ -315,7 +316,9 @@ class LSTMController(nn.Module):
             pieces.append(obs[:, _DANGLING_CHANNEL].unsqueeze(-1))
         return torch.cat(pieces, dim=-1)
 
-    def _sample_actions(self, batch_size: int) -> tuple[Int32Array, Int32Array]:
+    def _sample_actions(
+        self, batch_size: int,
+    ) -> tuple[Int32Array, Int32Array, Float32Array | None]:
         actions = np.full(
             (batch_size, self._max_length),
             self.library.EMPTY_ACTION,
@@ -327,7 +330,7 @@ class LSTMController(nn.Module):
         hidden = self.rnn.init_hidden(batch_size, self.device)
         self._sampling_attention_state = self._init_attention_state(batch_size)
         try:
-            steps_used = self._sampling_loop(
+            step_priors = self._sampling_loop(
                 tracker,
                 obs,
                 hidden,
@@ -336,7 +339,11 @@ class LSTMController(nn.Module):
             )
         finally:
             self._sampling_attention_state = None
-        return self._finalize_actions(actions, lengths, steps_used)
+        priors = np.stack(step_priors, axis=1) if lengths.all() else None
+        final_actions, final_lengths = self._finalize_actions(
+            actions, lengths, len(step_priors),
+        )
+        return final_actions, final_lengths, priors
 
     def _sampling_loop(
         self,
@@ -345,10 +352,11 @@ class LSTMController(nn.Module):
         hidden: HiddenState,
         actions: Int32Array,
         lengths: Int32Array,
-    ) -> int:
+    ) -> list[Float32Array]:
         finished = np.zeros(actions.shape[0], dtype=bool)
+        step_priors: list[Float32Array] = []
         for step_idx in range(self._max_length):
-            step_actions, hidden = self._sample_step(
+            step_actions, hidden, prior_adjust = self._sample_step(
                 tracker,
                 obs,
                 hidden,
@@ -356,6 +364,7 @@ class LSTMController(nn.Module):
                 step_idx,
             )
             actions[:, step_idx] = step_actions
+            step_priors.append(prior_adjust)
             self._advance_sample_state(
                 tracker,
                 obs,
@@ -365,8 +374,8 @@ class LSTMController(nn.Module):
                 step_idx,
             )
             if finished.all():
-                return step_idx + _STEP_OFFSET
-        return self._max_length
+                break
+        return step_priors
 
     def _sample_step(
         self,
@@ -375,7 +384,7 @@ class LSTMController(nn.Module):
         hidden: HiddenState,
         finished: npt.NDArray[np.bool_],
         step_idx: int,
-    ) -> tuple[Int32Array, HiddenState]:
+    ) -> tuple[Int32Array, HiddenState, Float32Array]:
         obs_tensor = torch.as_tensor(obs, dtype=torch.float32, device=self.device)
         inputs = self._embed_obs(obs_tensor)
         active = ~finished
@@ -396,7 +405,7 @@ class LSTMController(nn.Module):
         logits = logits + torch.as_tensor(
             prior_adjust, dtype=torch.float32, device=self.device,
         )
-        return self._draw_actions(logits, active), next_hidden
+        return self._draw_actions(logits, active), next_hidden, prior_adjust
 
     def _run_rnn_with_hidden_history(
         self,
@@ -562,7 +571,7 @@ class LSTMController(nn.Module):
             return actions
         active_logits = logits[torch.as_tensor(active, device=self.device)]
         sampled = torch.distributions.Categorical(
-            logits=active_logits
+            logits=active_logits, validate_args=False,
         ).sample()
         actions[active] = sampled.cpu().numpy().astype(np.int32)
         return actions

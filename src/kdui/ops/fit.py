@@ -12,6 +12,7 @@ from types import FrameType
 from typing import Any
 
 import psutil
+import torch
 
 import kd
 from kd.harness import (
@@ -32,6 +33,7 @@ from kd.search import (
 from kdui import jobstore
 from kdui.jobstore import JobContext
 from kdui.models import (
+    CoefficientMethod,
     FitRequest,
     FitResult,
     JobError,
@@ -40,9 +42,11 @@ from kdui.models import (
     StoredJob,
     VerificationCheck,
 )
+from kdui.ops.coefficients import refit_weak
 from kdui.ops.inspect import load_dataset
-from kdui.ops.preprocess import apply_preprocessing
-from kdui.ops.verify import check_run
+from kdui.ops.preprocess import after_savgol, apply_preprocessing
+from kdui.ops.result import COEFFICIENTS_FILE
+from kdui.ops.verify import RunData, check_run
 from kdui.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -96,6 +100,17 @@ def _resume_checkpoint(job: JobContext, lineage: Lineage | None) -> Path | None:
         return None
     parent = RunDirPaths(root=job.workspace.run_dir(lineage.resumed_from_run_id))
     return kd.resolve_checkpoint(parent.checkpoints, lineage.resume_iteration).path
+
+
+def _model_kwargs(request: FitRequest, resume_from: Path | None) -> dict[str, Any]:
+    kwargs = {name: value for name, value in request.params.items() if name != "seed"}
+    if resume_from is not None:
+
+        config = torch.load(resume_from, map_location="cpu", weights_only=False)[
+            "config"
+        ]
+        kwargs["denoise"] = "denoise" in config
+    return kwargs
 
 
 def _raised_outcome(episode: EpisodeOutcome) -> JobOutcome:
@@ -181,9 +196,7 @@ def run_fit(request: FitRequest, job: JobContext) -> FitResult:
             instrument=request.algorithm,
             dataset_ref=request.dataset_id,
             seed=seed,
-            model_kwargs={
-                name: value for name, value in request.params.items() if name != "seed"
-            },
+            model_kwargs=_model_kwargs(request, resume_from),
         ),
         entry_index=0,
         dataset=dataset,
@@ -244,13 +257,20 @@ def run_fit(request: FitRequest, job: JobContext) -> FitResult:
             ),
         )
 
+    def write_coefficients() -> None:
+        if request.coefficients is not CoefficientMethod.WEAK:
+            return
+        assert episode.record is not None
+        refit = refit_weak(episode.record, loaded, request)
+        jobstore.write_once(run_dir / COEFFICIENTS_FILE, refit.model_dump_json())
+
     def write_verification() -> None:
         checks = check_run(
             run_dir,
-            dataset,
+            RunData(request.dataset_id, loaded, lambda: after_savgol(dataset, request)),
             [VerificationCheck.ABLATION, VerificationCheck.BLOCK_DISPERSION],
             run_id=job.job_id,
-            artifacts_dir=job.artifacts_dir,
+            job=job,
         )
         jobstore.write_once(run_dir / VERIFICATION_FILE, checks.model_dump_json())
 
@@ -259,6 +279,7 @@ def run_fit(request: FitRequest, job: JobContext) -> FitResult:
         {
             "result": lambda: model.result_.save(run_dir / RESULT_SIDECAR_FILENAME),
             "environment": write_environment,
+            "coefficients": write_coefficients,
             "catalog": lambda: append_catalog_row(
                 job.workspace.runs / CATALOG_FILENAME,
                 _catalog_row(request, job, episode),

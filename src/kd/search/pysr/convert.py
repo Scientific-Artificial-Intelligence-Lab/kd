@@ -7,6 +7,7 @@ from collections.abc import Iterable
 import sympy
 
 from kd.core.expr.executor import UNITY_TOKEN
+from kd.core.expr.expansion import bounded_expand
 from kd.core.expr.sympy_bridge import from_sympy, to_sympy
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ def pysr_sympy_to_kd_terms(
 
     _check_undeclared_features(pysr_expr, feature_names, terms)
     subs_map = _build_substitution(terms, feature_names)
-    expr = sympy.expand(pysr_expr.subs(subs_map, simultaneous=True))
+    expr = bounded_expand(pysr_expr.subs(subs_map, simultaneous=True))
     if expr.is_zero:
         return []
 

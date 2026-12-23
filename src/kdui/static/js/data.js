@@ -1,7 +1,8 @@
 // Data step: choose a catalog dataset or read a file, map
 // its arrays, see what KD reads from it (kd.preview_report), its field drawn
 // from the slice route, and which algorithm modes accept it with KD's reason
-// for each that does not. The reference equation of a catalog dataset is a
+// for each that does not. A catalog dataset can be opened as a copy with added
+// noise, a dataset of its own. The reference equation of a catalog dataset is a
 // plain per-dataset toggle. Every number on this page comes from the API.
 //
 // Addresses: #/data (the current dataset of the store, else the catalog),
@@ -10,7 +11,7 @@
 import { get, post, upload, store } from "./api.js";
 import {
   h, frag, clear, href, go, replaceRoute, fmtNumber, fmtBytes, button, linkButton, tag, pageHead, panel, kv,
-  table, tabs, warningBlock, codeBlock, loadingState, emptyState, errorState, toast, equation,
+  table, tabs, warningBlock, codeBlock, loadingState, emptyState, errorState, toast, equation, methodName, wholeNumberInput,
 } from "./ui.js";
 import { fieldPlot, linePlot } from "./plots.js";
 
@@ -115,7 +116,7 @@ function catalogSource(view, selectedCatalogId) {
 
 /** Same source and recipe give the same dataset_id: reuse a registered one, else register. */
 async function chooseCatalog(view, catalogId) {
-  const known = view.list.registered.find((d) => d.source.origin === "catalog" && d.source.catalog_id === catalogId);
+  const known = view.list.registered.find((d) => d.source.origin === "catalog" && d.source.catalog_id === catalogId && !d.noise);
   if (known) {
     go("data", known.dataset_id);
     return;
@@ -240,7 +241,8 @@ function shortSummary(report) {
 function loadCall(detail) {
   if (detail.source.origin === "catalog") {
     const lhs = detail.recipe.lhs ? `, lhs="${detail.recipe.lhs}"` : "";
-    return `kd.load("${detail.source.catalog_id}"${lhs})`;
+    const load = `kd.load("${detail.source.catalog_id}"${lhs})`;
+    return detail.noise ? `kd.add_noise(${load}, ${detail.noise.level}, seed=${detail.noise.seed})` : load;
   }
   return null;
 }
@@ -257,7 +259,7 @@ function summaryPanel(view, detail, catalog, fingerprint) {
   );
   const ref = detail.reference_available ? referenceBox(detail) : null;
   return {
-    nodes: [head, ref],
+    nodes: [head, ref, catalog && catalog.topology !== "tabular" ? noiseBox(view, detail) : null].filter(Boolean),
     setFingerprint: (value) => {
       fp.textContent = value;
     },
@@ -281,6 +283,30 @@ function referenceBox(detail) {
   };
   draw(detail);
   return box;
+}
+
+/** The noise of this dataset, its other noisy copies, and a form for a new one.
+ *  A noisy copy keeps the data before the noise, which the previews then show
+ *  as the reference. */
+function noiseBox(view, detail) {
+  const { source, noise } = detail;
+  const copies = view.list.registered.filter((d) => d.source.origin === "catalog" && d.source.catalog_id === source.catalog_id && d.dataset_id !== detail.dataset_id);
+  let seed = 0;
+  const level = h("input", { type: "number", class: "num", min: "0", step: "any", value: "5", "aria-label": "Noise level in percent" });
+  const add = button("Open the noisy copy", {
+    onClick: async () => {
+      if (!(Number(level.value) > 0)) throw new Error("Give a noise level above 0 %.");
+      const copy = await post("/datasets", { source, recipe: detail.recipe, noise: { level: Number(level.value) / 100, seed } });
+      go("data", copy.dataset_id);
+    },
+  });
+  const links = copies.map((d) => [" ", h("a", { href: href("data", d.dataset_id) }, d.label)]);
+  return h(
+    "div",
+    { class: "ref noise" },
+    h("div", { class: "what" }, h("b", null, noise ? `${fmtNumber(100 * noise.level, 3)}% noise added, seed ${noise.seed}. ` : "No noise added. "), "The level is relative to the standard deviation of the field.", links.length ? [" Also open:", links] : null),
+    h("div", { class: "actions" }, h("label", null, "Add noise ", level, " %"), h("label", null, "seed ", wholeNumberInput(0, (v) => { seed = v; }, "Seed of the noise")), add),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -498,7 +524,7 @@ function applicabilityPanel(detail, preview, caps) {
 function applicabilityRow(info, verdict, index, count, known) {
   const mode = info.modes.find((m) => m.name === verdict.mode);
   const span = { rowspan: count };
-  const needs = Object.entries(verdict.params).filter(([, value]) => typeof value === "string" && /^<.*>$/.test(value));
+  const needs = Object.entries(verdict.params).filter(([key, value]) => typeof value === "string" && /^<.*>$/.test(value) && !(key in (mode?.default_overrides ?? {})));
   const forData = verdict.accepts
     ? [h("span", { class: "yes" }, "Accepts"), needs.length ? h("span", { class: "sub" }, `Needs ${needs.map(([k]) => k).join(", ")} to be set`) : null]
     : h("span", { class: "reason" }, verdict.reason || "Refused");
@@ -507,7 +533,7 @@ function applicabilityRow(info, verdict, index, count, known) {
   return h(
     "tr",
     { class: verdict.accepts ? null : "off" },
-    index === 0 ? h("td", span, h("b", null, info.algorithm), info.summary ? h("span", { class: "sub" }, info.summary) : null) : null,
+    index === 0 ? h("td", span, h("b", null, methodName(info.algorithm)), info.summary ? h("span", { class: "sub" }, info.summary) : null) : null,
     h("td", { class: "mono" }, verdict.mode),
     h("td", null, mode ? mode.provider_kind || "none" : ""),
     index === 0 ? h("td", span, info.cost_class || "") : null,

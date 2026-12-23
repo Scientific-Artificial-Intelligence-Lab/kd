@@ -11,24 +11,18 @@ import kd
 
 
 def main() -> None:
-    """Fetch one remote dataset and run a tiny fit."""
+    """Fetch one remote dataset and fit it."""
     print("Available remote datasets:")
     for spec in kd.list_remote_datasets():
         print(f" {spec.id}: {spec.equation}")
 
     print()
-    print("Loading llm4ed-fisher-nonlinear from HuggingFace...")
-    ds = kd.load_from_hub("llm4ed-fisher-nonlinear")
+    print("Loading llm4ed-heat from HuggingFace...")
+    ds = kd.load_from_hub("llm4ed-heat")
 
     kd.preview(ds)
 
-    model = kd.Model(
-        generations=3,
-        population=8,
-        seed=0,
-        verbose=False,
-    )
-    model.fit(ds)
+    model = kd.Model(algorithm="sga", seed=0, verbose=False).fit(ds)
 
     print()
     print(f"Discovered: {model.result_.equation}")

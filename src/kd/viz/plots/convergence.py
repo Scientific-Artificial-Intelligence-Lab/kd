@@ -6,7 +6,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from kd.search.recorder import BEST_SCORE_KEY
-from kd.viz.axes import _get_axes, integer_ticks
+from kd.viz.axes import _get_axes, integer_ticks, value_axis, visible_change
 from kd.viz.style import (
     FIGSIZE_SINGLE,
     FONTSIZE,
@@ -29,23 +29,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-
-
-
-
-_FLAT_REL_TOL = 1e-9
-
-
 def flat_value(values: Sequence[float]) -> float | None:
     finite = [
         float(v) for v in values if isinstance(v, (int, float)) and math.isfinite(v)
     ]
     if len(finite) < 2:
         return None
-    lo, hi = min(finite), max(finite)
-    if (hi - lo) <= _FLAT_REL_TOL * max(1.0, abs(hi)):
-        return hi
+    if max(finite) - min(finite) <= visible_change(finite):
+        return finite[-1]
     return None
+
+
+def has_one_score(result: ExperimentResult) -> bool:
+    return len(result.recorder.get(BEST_SCORE_KEY)) == 1
 
 
 def plot_convergence(
@@ -123,7 +119,8 @@ def plot_convergence(
         _label_final_value(ax, finite_scores, finite_indices[-1])
         ax.set_xlabel("Iteration")
         ax.set_ylabel(ylabel)
-        integer_ticks(ax)
+        integer_ticks(ax, min_ticks=1)
+        value_axis(ax, [finite_scores[index] for index in finite_indices])
 
 
 

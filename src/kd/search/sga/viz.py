@@ -7,7 +7,12 @@ from kd.search.surrogate_log import (
     SURROGATE_TRAIN_LOSS_KEY,
     SURROGATE_VAL_LOSS_KEY,
 )
-from kd.viz.plugin_panels import PanelSet, SeriesPanel, SurrogateCurvePanel
+from kd.viz.plugin_panels import (
+    SURROGATE_CAPTION,
+    PanelSet,
+    SeriesPanel,
+    SurrogateCurvePanel,
+)
 
 
 
@@ -77,56 +82,48 @@ _PANELS = PanelSet(
             name="population_diversity",
             title="Offspring Diversity",
             description=(
-                "Distinct candidate-expression count among this generation's "
-                "evaluated offspring (the staged batch, post-dedup; failed "
-                "evaluations count too). A collapsing count signals premature "
-                "convergence / loss of search diversity. NOT a population "
-                "statistic — the count can exceed the population size."
+                "Number of different equations among the new candidates of each "
+                "generation, those that could not be fitted included. A falling "
+                "number means that the search proposes fewer new equations. It "
+                "counts the new candidates rather than the population, so it can "
+                "exceed the population size."
             ),
             metric=N_UNIQUE_KEY,
             x_label=_X_LABEL,
+            ylabel="different candidates",
             count_axis=True,
         ),
         SeriesPanel(
             name="complexity_evolution",
             title="Complexity Evolution",
             description=(
-                "Mean number of STRidge-selected (non-zero) terms across this "
-                "generation's valid offspring — a sparsity / bloat monitor for "
-                "the evolving PDE candidates. All-invalid generations appear as "
-                "gaps (nothing was measured)."
+                "Average number of terms in the fitted equations of each "
+                "generation's new candidates, counted after the sparse regression "
+                "removed terms. A gap marks a generation in which no candidate "
+                "could be fitted."
             ),
             metric=GEN_MEAN_COMPLEXITY_KEY,
             x_label=_X_LABEL,
+            ylabel="mean number of terms",
         ),
         SeriesPanel(
             name="fitness_spread",
             title="Fitness Spread",
             description=(
-                "Per-generation MEAN AIC over the surviving population's finite "
-                "scores (lower is better). The platform 'convergence' plot draws "
-                "the single best AIC; this curve shows the level of the whole "
-                "surviving population — under elitist truncation it declines "
-                "alongside the best curve, and the distance between the two is "
-                "how far the population trails its optimum. Generations with no "
-                "finite-scored survivors (e.g. an all-invalid start) appear as "
-                "gaps (their +inf sentinel is masked)."
+                "Average AIC of the population kept after each generation (lower "
+                "is better). The convergence figure shows the best AIC; the "
+                "distance between the two is how far the population is behind its "
+                "best equation. A gap marks a generation in which no equation had "
+                "a finite score."
             ),
             metric=POP_MEAN_AIC_KEY,
             x_label=_X_LABEL,
+            ylabel="mean AIC of the population",
         ),
         SurrogateCurvePanel(
             name="surrogate_training",
             title="Surrogate Training Curve",
-            description=(
-                "FieldModel surrogate training loss "
-                "vs epoch (log-y): train and — when a validation split exists — "
-                "validation MSE, with the best-validation epoch marked. The autograd "
-                "derivatives (u_x, u_t) the GA reads from come from this network. "
-                "Absent (No data panel) for finite-diff mode or when the surrogate "
-                "was pre-trained (user-supplied field_model), not trained by the "
-                "platform builder."
-            ),
+            description=SURROGATE_CAPTION,
             epoch_key=SURROGATE_EPOCH_KEY,
             train_key=SURROGATE_TRAIN_LOSS_KEY,
             val_key=SURROGATE_VAL_LOSS_KEY,

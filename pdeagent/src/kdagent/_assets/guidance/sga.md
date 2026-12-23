@@ -8,8 +8,11 @@ terminals where they exist.
 Generation cost grows with grid points, spatial axes and population. Each
 generation scores at most `2*int(population*p_cro) + population - 1`
 candidates (crossover children plus mutated members; duplicates are not
-scored), about 1.5 to 1.9 times the population at the defaults. Autograd
-trains before the first generation; select it with `derivatives="autograd"`
+scored), about 1.4 to 1.6 times the population over a default search. The
+default population is 40 on a grid and 20 on a table. On four noise-free
+benchmark grids at 50 generations, 40 found the full equation in 240 of 240
+runs and 20 in 227 of 240, for about twice the CPU time; 80 further seeds with
+40 gave 79. Autograd trains before the first generation; select it with `derivatives="autograd"`
 and inject a trained surrogate to avoid fresh training. A
 `smooth_input(method="network")` field is a separate derived input, searched
 like any other input, not a surrogate SGA injects.

@@ -18,6 +18,7 @@ from kd.harness._consensus_serialize import (
     _V1_COEFFICIENT_KEYS,
     _V1_DATASET_FINGERPRINT_KEYS,
     _V1_DATASET_KEYS,
+    _V1_DATASET_OPTIONAL_KEYS,
     _V1_DEPENDENCY_KEYS,
     _V1_ELIGIBILITY_KEYS,
     _V1_EMP_PAIR_KEYS,
@@ -93,13 +94,20 @@ def write_consensus_artifact(report: ConsensusReport, *, path: str | Path) -> Pa
     return target
 
 
-def _check_keys(node: Any, table: frozenset[str], name: str) -> dict[str, Any]:
+def _check_keys(
+    node: Any,
+    table: frozenset[str],
+    name: str,
+    *,
+    optional: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
     if not isinstance(node, dict):
         raise ConsensusArtifactError(f"{name} must be a JSON object")
     _strict_keys_core(
         node,
         object_name=name,
         required=table,
+        optional=optional,
         error_cls=ConsensusArtifactError,
     )
     return node
@@ -168,7 +176,9 @@ def _validate_class(cls: Any) -> None:
 
 
 def _validate_dataset(dataset: Any) -> None:
-    _check_keys(dataset, _V1_DATASET_KEYS, "dataset")
+    _check_keys(
+        dataset, _V1_DATASET_KEYS, "dataset", optional=_V1_DATASET_OPTIONAL_KEYS
+    )
     for cls in dataset["classes"]:
         _validate_class(cls)
     for adjacency in dataset["adjacency"]:
@@ -336,12 +346,35 @@ def _unsignable_counts(report: ConsensusReport) -> dict[str, int]:
     return counts
 
 
+def _verified_on_lines(dataset: DatasetConsensus) -> list[str]:
+    if dataset.denoising is None:
+        return []
+    fields = []
+    for name, found in sorted(dataset.denoising["fields"].items()):
+        strengths = ", ".join(
+            f"{axis} {_fmt(value)}" for axis, value in sorted(found["strength"].items())
+        )
+        fields.append(
+            f"{_escape_cell(name)}: noise {_fmt(found['noise_level'])}, "
+            f"log10 strength {strengths}"
+        )
+    lines = [f"verified on: the denoised copy its runs recorded ({'; '.join(fields)})"]
+    if dataset.other_input_entries:
+        entries = ", ".join(str(index) for index in dataset.other_input_entries)
+        lines.append(
+            f"entries {entries} searched other input (the data as given, or a copy "
+            "with other strengths); their laws are verified on the same copy"
+        )
+    return lines
+
+
 def _dataset_lines(dataset: DatasetConsensus, n_unsignable: int) -> list[str]:
     lines = [
         f"## dataset {_escape_cell(dataset.dataset_ref)} @ "
         f"{_short(dataset.dataset_fingerprint)} "
         f"(empirical: {dataset.empirical_state}, {n_unsignable} unsignable)"
     ]
+    lines.extend(_verified_on_lines(dataset))
     if not dataset.classes:
         lines.append("0 classes")
     for cls in dataset.classes:

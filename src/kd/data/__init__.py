@@ -14,6 +14,12 @@ from kd.data.catalog import (
     list_datasets,
     list_datasets_answer_blind,
 )
+from kd.data.denoising import (
+    Denoising,
+    FieldDenoising,
+    NoisyDataWarning,
+    denoise,
+)
 from kd.data.derivative_field import derivative_field
 from kd.data.loaders import load_wave_breaking_datasets
 from kd.data.lowpass import lowpass_smooth, lowpass_spectrum, select_lowpass_modes
@@ -144,6 +150,10 @@ __all__ = [
     "load_wave",
     "load_wave_breaking",
     "load_wave_breaking_datasets",
+    "Denoising",
+    "FieldDenoising",
+    "NoisyDataWarning",
+    "denoise",
     "derivative_field",
     "lowpass_smooth",
     "lowpass_spectrum",

@@ -15,6 +15,7 @@ from kd.core.jsonsafe import make_json_safe, sanitize_float
 from kd.core.metrics import ScorerFn, make_aic_scorer
 from kd.core.metrics import nmse as _metrics_nmse
 from kd.core.oom import is_cpu_alloc_failure
+from kd.core.safety import all_finite
 from kd.core.term_cache import TermColumnCache
 
 logger = logging.getLogger(__name__)
@@ -307,7 +308,7 @@ class Evaluator:
                 col = col.index_select(0, rows)
 
 
-            if skip_invalid and not torch.isfinite(col).all():
+            if skip_invalid and not all_finite(col):
                 logger.debug("skip_invalid: skipping '%s' (NaN/Inf)", term)
                 continue
 
@@ -338,7 +339,7 @@ class Evaluator:
             raise ValueError(f"Failed to build theta matrix: {e}") from e
 
 
-        if not skip_invalid and (torch.isnan(theta).any() or torch.isinf(theta).any()):
+        if not skip_invalid and not all_finite(theta):
             raise _ThetaNonFiniteError("Theta contains NaN or Inf")
 
         return theta, valid_terms

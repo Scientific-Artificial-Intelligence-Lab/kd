@@ -3,8 +3,9 @@
 The KD wrapper uses PySINDy's sparse optimizer over a supplied term library.
 `terms` contains KD function-call strings using the dataset's
 field and axis names. Supply `terms` for grids other than one-field `u` with
-spatial axes `x`, `y` or both; on those the default terms are `u` and, for each
-spatial axis `a`, `u_a`, `u_aa` and `mul(u, u_a)`.
+spatial axes `x`, `y` or both; on those the default terms are `u`, for each
+spatial axis `a` the terms `u_a`, `u_aa`, `u_aaa` and `mul(u, u_a)`, and
+`n3(u)`.
 `mul` and `add` take two arguments; nest multiplication for a cube. Terms can contain coordinates, products such as
 `mul(u, u_x)`, and operators such as `sin`, `exp` or binary `div`. A compound
 derivative uses `u_x_t` or `diff_t(u_x)` rather than `u_xt`. Supplied terms
@@ -48,8 +49,8 @@ KD supplies the derivatives, candidate columns and single regression target;
 PySINDy supplies `pysindy.optimizers.STLSQ`. Atomic derivative names determine
 the precomputed orders on each axis. Compound derivatives and open-form calls
 are evaluated as expressions. The finite-difference provider uses fourth-order
-interior stencils for first and second derivatives, with separate boundary
-and third-derivative stencils. In the tabular mode no derivatives are
+interior stencils, with separate boundary stencils; a third derivative is the
+first derivative of the second. In the tabular mode no derivatives are
 computed: the columns are `one` and the monomials evaluated on the feature
 columns, and the target is the table's target column.
 
@@ -154,7 +155,10 @@ Implementation notes. KD uses the native STLSQ optimizer. It does not use PySIND
 `PDELibrary`, differentiation, weak formulation, ensembling or multi-target
 fit. A nonzero optimizer intercept is rejected: the constant belongs to the
 library column `one`, so the optimizer fits no intercept of its own. The typed
-settings, including the ridge weight `alpha`, follow STLSQ's defaults; other
+settings follow STLSQ's defaults, except on a grid when the call passes none of
+`threshold`, `alpha`, `normalize_columns` and `relative_threshold`: KD then
+normalizes the columns, reads the threshold 0.1 as a fraction of the target
+norm and sets the ridge weight `alpha` to 1e-6. Other
 STLSQ settings pass through `extra_optimizer_kwargs`. That mapping rejects
 names already represented by typed fields rather than overriding them.
 Threshold and iteration bounds are validated before computation. Integration

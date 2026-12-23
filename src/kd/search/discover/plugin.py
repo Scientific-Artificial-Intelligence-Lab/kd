@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 from collections.abc import Mapping
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, cast
@@ -16,6 +17,7 @@ from kd.core.equation.types import LhsSpec
 from kd.core.evaluator import EvaluationResult
 from kd.core.platform.requirements import DerivativeReqs
 from kd.core.platform.sketch_compile import CompileReport, SketchClauseLevels
+from kd.data.derivatives import FiniteDiffProvider
 from kd.data.schema import DataTopology, PDEDataset
 from kd.search.descriptor import (
     SCORE_FRAME_PLATFORM_FULL_GRID,
@@ -37,7 +39,9 @@ from kd.search.discover.config import (
     default_library_config,
 )
 from kd.search.discover.engine import DiscoverEngine, EngineState
+from kd.search.discover.evaluation.contribution import contributing_terms
 from kd.search.discover.evaluation.magnitude import magnitude_rejection
+from kd.search.discover.evaluation.memo import CandidateMemo
 from kd.search.discover.sketch_backend import (
     DiscoverCompiled,
     SketchGatedEvaluator,
@@ -75,8 +79,11 @@ from kd.viz.extension import PlotInfo
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from kd.core.evaluator import Evaluator
     from kd.search.discover.pinn.plugin_run import PinnRun
     from kd.search.registry import DerivativeSelection
+
+logger = logging.getLogger(__name__)
 
 ALGORITHM_NAME = "discover"
 MIN_PROPOSAL_COUNT = 1
@@ -267,24 +274,32 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
                 name="mode1",
                 resources=ResourceHints(
                     preferred_device="cpu",
-                    memory_estimate_gb=2.5,
+                    memory_estimate_gb=4.6,
                     memory_basis="measured",
                     memory_platform="linux",
                     memory_context=(
-                        "Peak RSS of a mode1 worker in the 2026-09-19 kdagent grid "
-                        "lanes (CPU), at every batch size those lanes ran."
+                        "Peak RSS of one 100-generation run at the default batch "
+                        "size on a 101x51x100 grid (CPU), 2026-12-22; 3.2 on a "
+                        "501x501 grid, 1.6 or less on the bundled 1-D grids."
                     ),
                 ),
                 spatial_axes=DEFAULT_SPATIAL_AXES,
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
                 provider_kind="finite_diff",
+                denoise_input=True,
                 derivative_service="platform",
                 description=(
                     "Grid search whose default vocabulary is every field of "
                     "the dataset (the target is its left-hand side), the "
-                    "grid's spatial axes (x, and y on a 2-D grid), t, and "
-                    "diff and diff2 along each spatial axis."
+                    "grid's spatial axes (x, and y on a 2-D grid), add, mul, "
+                    "div, n2, n3, and diff, diff2 and diff3 along each "
+                    "spatial axis. Each generation samples and evaluates "
+                    "batch_size expressions. The defaults are the settings the "
+                    "upstream reference configurations share across equations; "
+                    "DiscoverConfig.burgers_preset() and "
+                    "DiscoverConfig.chafee_preset() are the per-equation "
+                    "reference configurations."
                 ),
                 lhs_orders=frozenset({1, 2}),
                 order_params={
@@ -304,15 +319,22 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
                 name="mode2",
                 resources=ResourceHints(
                     preferred_device=None,
-                    memory_estimate_gb=None,
-                    memory_basis="unknown",
-                    memory_platform=None,
-                    memory_context="Not measured.",
+                    memory_estimate_gb=1.1,
+                    memory_basis="measured",
+                    memory_platform="linux",
+                    memory_context=(
+                        "Peak RSS of a 6-generation run with 6 epochs per "
+                        "training at the default network and batch sizes on a "
+                        "101x51x100 grid (CPU), 2026-12-22; 0.71 or less in "
+                        "100-generation runs at the defaults on 1-D grids."
+                    ),
                 ),
 
 
 
                 required_params=frozenset({"pinn"}),
+                default_overrides={"n_iterations": 50},
+                overrides_as_group=False,
                 spatial_axes=DEFAULT_SPATIAL_AXES,
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
@@ -322,7 +344,10 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
                     "PINN surrogate mode that pretrains one network on every "
                     "field of the observations, searches mode1's vocabulary on "
                     "its autograd derivatives, and retrains the network on the "
-                    "best equation at every cycle boundary."
+                    "best equation at every cycle boundary. For noisy data. A fit "
+                    "at the defaults takes tens of minutes. On KdV and "
+                    "Allen-Cahn data it found the right terms with coefficients "
+                    "up to 32 % off."
                 ),
                 lhs_orders=frozenset({1, 2}),
                 order_params={
@@ -344,13 +369,30 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
                         "Whole-process peak RSS of one tabular fit (CPU), 2026-10-03."
                     ),
                 ),
-                default_overrides={"batch_size": 500, "epsilon": 0.05},
+                default_overrides={
+                    "generations": 50,
+                    "batch_size": 500,
+                    "epsilon": 0.05,
+                    "learning_rate": 0.001,
+                    "entropy_weight": 0.005,
+                    "entropy_gamma": 1.0,
+                    "num_units": 16,
+                    "attention": False,
+                    "initializer": "xavier",
+                    "max_length": 15,
+                    "soft_length_loc": None,
+                },
+                overrides_as_group=False,
                 refused_fields={"target_lhs_order": "non_default"},
                 forms=frozenset({Form.REGRESSION}),
                 topologies=frozenset({DataTopology.TABULAR}),
                 provider_kind="none",
                 derivative_service="none",
-                description="Facade-reachable tabular regression mode.",
+                description=(
+                    "Facade-reachable tabular regression mode. An omitted "
+                    "parameter takes the default listed for this mode, not the "
+                    "grid default."
+                ),
                 lhs_orders=frozenset({0}),
             ),
         ),
@@ -446,6 +488,14 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
 
                 resume_tier="resume_safe",
             ),
+            Knob(
+                "drop_negligible_terms",
+                "bool",
+                "Leave terms that barely contribute to the fit out of the final "
+                "equation and refit the rest.",
+
+                resume_tier="resume_safe",
+            ),
         ),
         segmentation=Segmentation(archive="progress", unit="iterations", reseed=True),
         identity_breaking_fields=frozenset(
@@ -474,6 +524,7 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
         self._sketch_compiled: DiscoverCompiled | None = None
         self._mode = mode
         self._evaluator: _ExpressionEvaluator | None = None
+        self._memo: CandidateMemo | None = None
         self._engine: DiscoverEngine | None = None
         self._pinn_run: PinnRun | None = None
 
@@ -545,6 +596,7 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
             assert_anchors_execute(platform_evaluator, gated_sketch[1].anchor_terms)
         self._engine = build_engine(self._engine_config, mode=self._mode)
         self._evaluator = platform_evaluator
+        self._memo = None
         self._pinn_run = None
         pinn = self._active_pinn
         mode2_block = self._pending_mode2
@@ -698,7 +750,9 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
 
     def evaluate(self, candidates: list[str]) -> list[EvaluationResult]:
         evaluator = self._require_evaluator()
-        return [evaluator.evaluate_expression(candidate) for candidate in candidates]
+        if self._memo is None or self._memo.evaluator is not evaluator:
+            self._memo = CandidateMemo(evaluator)
+        return [self._memo.evaluate(candidate) for candidate in candidates]
 
     def update(self, results: list[EvaluationResult]) -> None:
         engine = self._require_engine()
@@ -842,7 +896,43 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
         result_filter = _make_magnitude_filter(enabled=self._config.magnitude_filter)
         if result_filter is not None:
             result = result_filter(result)
+        if result.is_valid and self._drops_negligible_terms():
+            result = self._without_negligible_terms(result)
         return result
+
+    def _drops_negligible_terms(self) -> bool:
+        if not self._config.drop_negligible_terms or self._mode != "default":
+            return False
+        if self._pinn_run is not None or self._sketch_compiled is not None:
+            return False
+        context = cast("Evaluator", self._require_evaluator()).context
+        return isinstance(context.derivative_provider, FiniteDiffProvider)
+
+    def _without_negligible_terms(self, result: EvaluationResult) -> EvaluationResult:
+        evaluator = cast("Evaluator", self._require_evaluator())
+        assert result.terms is not None
+        assert result.coefficients is not None
+        kept = contributing_terms(
+            evaluator, result.terms, lhs_order=self._config.target_lhs_order
+        )
+        if len(kept) == len(result.terms):
+            return result
+        refit = evaluator.evaluate_terms([result.terms[i] for i in kept])
+        assert refit.coefficients is not None
+        coefficients = torch.zeros_like(result.coefficients)
+        coefficients[kept] = refit.coefficients
+        logger.info(
+            "Final equation without %d of %d terms of the best expression",
+            len(result.terms) - len(kept),
+            len(result.terms),
+        )
+        return replace(
+            refit,
+            terms=result.terms,
+            coefficients=coefficients,
+            selected_indices=kept,
+            expression=result.expression,
+        )
 
     def build_result_target(self) -> Tensor:
         target = self._require_evaluator().lhs_target
@@ -954,6 +1044,7 @@ class DISCOVERPlugin(IterativeSearchAlgorithm):
         self._engine = None
         self._pinn_run = None
         self._evaluator = None
+        self._memo = None
 
     def reseed(self) -> None:
         pass

@@ -1,20 +1,24 @@
 ## Search space
 
 DISCOVER samples expression trees from operator and variable tokens, without
-a fixed candidate-term library. In the PDE vocabulary, products, quotients
-and trigonometric expressions can use the dataset's fields and coordinates,
-with spatial derivatives represented by `diff_<axis>(...)` and
-`diff2_<axis>(...)` for each spatial axis (`diff_x(u)` and `diff2_x(u)` for a
-field `u` on an axis `x`). Repeated multiplication forms powers. Priors restrict nesting of derivatives and trigonometric
-functions. Coordinate tokens permit coordinate-dependent fits.
+a fixed candidate-term library. In the PDE vocabulary, sums, products,
+quotients, squares (`n2`) and cubes (`n3`) can use the dataset's fields and
+spatial coordinates, with spatial derivatives represented by
+`diff_<axis>(...)`, `diff2_<axis>(...)` and `diff3_<axis>(...)` for each
+spatial axis (`diff_x(u)`, `diff2_x(u)` and `diff3_x(u)` for a field `u` on
+an axis `x`). Repeated multiplication forms higher powers. A difference of
+terms needs no subtraction token, because each term carries the sign of its
+fitted coefficient. Priors restrict nesting of derivatives. Coordinate tokens
+permit coordinate-dependent fits.
 
 The facade builds the grid vocabulary from the dataset: every field is a leaf,
 sorted by name (the target is the left-hand side, not a token); the spatial
-axes, in the dataset's order, and `t` are coordinate leaves; and each spatial
-axis adds `diff_<axis>` and `diff2_<axis>`. Spatial axes other than `x` and `y`
-are refused. A `library` set in the Python configuration is used as given and
-refuses a field or axis it does not name. The vocabulary contains no mixed
-derivative or third-order derivative token. Outside sketch compilation,
+axes, in the dataset's order, are coordinate leaves; and each spatial axis adds
+`diff_<axis>`, `diff2_<axis>` and `diff3_<axis>`. Spatial axes other than `x`
+and `y` are refused. The vocabulary contains no `sin`, `cos` or `sub`, no time
+coordinate `t` and no mixed derivative token. A `library` set in the Python
+configuration is used as given, can name `sin`, `cos`, `sub` and `t`, and
+refuses a field or axis it does not name. Outside sketch compilation,
 `max_diff_order` leaves sampling unchanged: expressions above its cumulative
 derivative-order cap are rejected after sampling and still use a batch slot.
 Sketch compilation can also narrow derivative tokens using the sketch
@@ -80,8 +84,8 @@ sum reconstructs a pinned column. The compile notes describe these limits.
 ### PINN mode
 
 Setting `pinn` on grid data selects PINN mode. On a fresh call, a fully connected
-network is first pretrained on the observations: every grid point, or the share
-given by `obs_ratio`. A resumed call loads the stored network without pretraining.
+network is first pretrained on the observations, the share `obs_ratio` of the
+grid points (a quarter by default). A resumed call loads the stored network without pretraining.
 Candidates are then scored on collocation points sampled inside
 the data domain, with the time derivative on the left-hand side and every
 spatial derivative taken from the network by automatic differentiation.
@@ -101,9 +105,28 @@ equation is chosen among the top candidates of the last cycle by refitting
 each on bootstrap resamples.
 
 The time of the pretraining and of each retraining phase grows with the number
-of epochs times the number of training points. The library defaults of
-`pretrain_epoch`, `pinn_epoch` and `n_collocation` are the research budget of
-the reference configuration.
+of epochs times the number of training points. At the defaults on 1-D grids the
+search itself takes half of the time or more. On one thread
+(`OMP_NUM_THREADS=1`) a default fit on such a grid took 15 to 60 minutes. More
+threads help little, and on cores that other programs also use they can make the
+fit much slower. The reference configuration has a larger network budget: 8
+layers of 20 units, 200000 pretraining epochs, 1000 epochs per retraining phase
+and 50000 collocation points.
+
+With the default settings, PINN mode recovered Burgers, Chafee-Infante and
+convection-diffusion from data with 1, 5 and 10 % noise in 27 of 27 fits: every
+term right and every coefficient within 10 %. On KdV (3 fits) and Allen-Cahn (12
+fits) it found the right terms, but the largest coefficient error was 24 to 32 %
+and 9 to 31 %, on clean data as well. The coefficients are fitted on the
+network's derivatives, and these carry the error. The Allen-Cahn results also
+hold extra terms, most with coefficients around 1e-8. Retraining can move the
+network's field away from the data even when the coefficients are right: its
+error against the noise-free field rose from 0.6 to 8 % of the field's standard
+deviation on Chafee-Infante, and from 2 to 20 % on KdV, so a figure of that
+field can look worse than the equation. On clean data the search
+without `pinn` is the better choice: at the default settings it recovered
+Burgers, KdV, Chafee-Infante and Allen-Cahn in 40 of 40 fits each, by the same
+count.
 
 ## Result interpretation
 
@@ -148,7 +171,8 @@ A typed `DiscoverConfig` can supply a different `library`, which is Python-only
 and unavailable through JSON `params`. `pinn` takes a `PINNConfig`, exported
 from `kd.search`, or a JSON object of its fields, in which every omitted key
 keeps its default. `DiscoverConfig.burgers_preset(pinn=PINNConfig(...))`
-combines a reference preset with PINN mode through `config=`. An
+combines a reference preset with PINN mode through `config=`; the preset sets no
+field of the network. An
 `EarlyStoppingCallback` and a `kd.TabularDataset` are refused together with
 `pinn`. A sketch is accepted with `pinn`: its pins are deducted from every
 rebuilt collocation target and enter the PINN residual.
@@ -165,9 +189,9 @@ Implementation notes. KD implements the reinforcement-learning search, structura
 and its optional stability selection. The paper's genetic operators and
 dynamic subtree bank are not implemented. Risk-seeking policy gradient is the
 training strategy; PQT has zero weight in the reference's shipped configuration,
-and PPO is not implemented. Grid fits default to quantile 0.10 with batch
-size 16; tabular fits default to 0.05 with batch size 500. DSO-PyTorch used
-0.05 and the paper used 0.02. Unary `diff_x(u)` replaces the paper's binary `diff(u, x)`
+and PPO is not implemented. The batch size defaults to 500. Grid fits default
+to quantile 0.02, the paper's value; tabular fits default to 0.05, the value of
+DSO-PyTorch. Unary `diff_x(u)` replaces the paper's binary `diff(u, x)`
 for one-dimensional spatial differentiation.
 
 Dense least squares and the stability-selection statistic `std / mean` follow

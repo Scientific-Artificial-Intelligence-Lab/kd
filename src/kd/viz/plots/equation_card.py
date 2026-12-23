@@ -17,10 +17,20 @@ from kd.core.expr import (
     structure_term_key,
 )
 from kd.core.expr.executor import DIFF_OPERATOR_PATTERN, UNITY_TOKEN
+from kd.core.expr.expansion import ExpansionTooLongError
 from kd.core.expr.naming import parse_compound_derivative
-from kd.core.expr.sympy_bridge import to_latex, to_sympy
+from kd.core.expr.sympy_bridge import (
+    display_expand,
+    to_latex,
+    to_sympy,
+)
 from kd.core.law_judge import judge_law, law_from_equation
-from kd.viz._result_data import _equation_data, _equation_lhs, _sketch_fit_note
+from kd.viz._result_data import (
+    _coefficients_word,
+    _equation_data,
+    _equation_lhs,
+    _sketch_fit_note,
+)
 from kd.viz.equation_display import RENDER_ERRORS, latex_display
 from kd.viz.plots.equation import plot_equation
 from kd.viz.style import (
@@ -43,7 +53,7 @@ if TYPE_CHECKING:
 
 TermRow = tuple[str, float, float]
 
-_NORMALIZATION_NOTE = "Homogeneous comparison uses the published normalization."
+_NORMALIZATION_NOTE = "Homogeneous comparison uses the normalization of the law above."
 _EXPANSION_NOTE = "Rows list both laws expanded into monomials."
 
 _EQUATION_H = 1.25
@@ -73,11 +83,13 @@ def _law_vocabulary(texts: list[str]) -> TermVocabulary:
                 if head is not None:
                     coordinates.add(head.group(2))
                 continue
-            derivative = parse_compound_derivative(name)
+            suffix = name.startswith("_")
+            derivative = parse_compound_derivative(f"u{name}" if suffix else name)
             if derivative is None:
                 bare.add(name)
                 continue
-            fields.add(derivative[0])
+            if not suffix:
+                fields.add(derivative[0])
             coordinates.update(axis for axis, _ in derivative[1])
     fields |= bare - coordinates - {UNITY_TOKEN}
     return TermVocabulary(fields=frozenset(fields), coordinates=frozenset(coordinates))
@@ -141,16 +153,21 @@ def _jet_comparison(
     truth_terms, truth_coefficients = _truth_terms(truth, result, vocabulary)
 
 
-    verdict = judge_law(
-        terms,
-        coefficients,
-        truth_terms,
-        truth_coefficients,
-        axes=sorted(vocabulary.coordinates),
-        fields=sorted(vocabulary.fields),
-        small_term_rtol=0.0,
-        coeff_rtol=0.0,
-    )
+    try:
+        verdict = judge_law(
+            terms,
+            coefficients,
+            truth_terms,
+            truth_coefficients,
+            axes=sorted(vocabulary.coordinates),
+            fields=sorted(vocabulary.fields),
+            small_term_rtol=0.0,
+            coeff_rtol=0.0,
+        )
+    except ExpansionTooLongError as exc:
+        raise ValueError(
+            "the law is too long once its derivatives of products are written out"
+        ) from exc
     published, expected = verdict.law, verdict.truth
     notes: list[str] = []
     if isinstance(result.equation, Homogeneous):
@@ -165,7 +182,7 @@ def _jet_comparison(
 
 def _coefficients(expression: Expr) -> dict[str, float]:
     coefficients: dict[str, float] = {}
-    for term in sympy.Add.make_args(sympy.expand(expression)):
+    for term in sympy.Add.make_args(display_expand(expression)):
         coefficient, basis = term.as_coeff_Mul()
         value = float(coefficient)
         if not math.isfinite(value):
@@ -176,24 +193,33 @@ def _coefficients(expression: Expr) -> dict[str, float]:
     return coefficients
 
 
+def solved_for(equation: str, target: str) -> Expr | None:
+    left, right = (
+        to_sympy(side.strip(), as_computed=True) for side in equation.split("=")
+    )
+    residual = sympy.expand(left - right)
+    symbol = to_sympy(target)
+    factor = residual.coeff(symbol)
+    remainder = residual - factor * symbol
+    if not factor.is_number or factor == 0 or remainder.has(symbol):
+        return None
+    return sympy.expand(-remainder / factor)
+
+
 def _column_comparison(result: ExperimentResult, truth: str) -> list[TermRow]:
     published: dict[str, float] = {}
     for term, value in zip(*_published_terms(result), strict=True):
-        for key, part in _coefficients(value * to_sympy(term)).items():
+        column = to_sympy(term, as_computed=True)
+        for key, part in _coefficients(value * column).items():
             published[key] = published.get(key, 0.0) + part
-    parts = truth.split("=")
-    if len(parts) != 2:
+    if truth.count("=") != 1:
         raise ValueError("expected one equation with '='")
-    left, right = (to_sympy(part.strip()) for part in parts)
-    residual = sympy.expand(left - right)
-    target = to_sympy(_equation_lhs(result))
-    factor = residual.coeff(target)
-    remainder = residual - factor * target
-    if not factor.is_number or factor == 0 or remainder.has(target):
+    solved = solved_for(truth, _equation_lhs(result))
+    if solved is None:
         raise ValueError(
             "ground truth does not have the published target as a linear LHS"
         )
-    expected = _coefficients(-remainder / factor)
+    expected = _coefficients(solved)
     keys = list(dict.fromkeys([*published, *expected]))
     return [(key, published.get(key, 0.0), expected.get(key, 0.0)) for key in keys]
 
@@ -213,7 +239,7 @@ def _truth_comparison(
         return [], None, []
     try:
         rows, table_note = _term_comparison(result, truth)
-    except (*RENDER_ERRORS, SyntaxError) as exc:
+    except RENDER_ERRORS as exc:
         return [], None, [f"Ground-truth comparison unavailable: {exc}"]
     return rows, table_note, []
 
@@ -225,11 +251,13 @@ def _comparison_rows(rows: list[TermRow]) -> list[list[str]]:
     ]
 
 
-def _draw_comparison(ax: Axes, rows: list[list[str]], note: str | None) -> None:
+def _draw_comparison(
+    ax: Axes, rows: list[list[str]], word: str, note: str | None
+) -> None:
     draw_table(
         ax,
         rows,
-        ["Term", "Published", "Ground truth"],
+        ["Term", word, "Ground truth"],
         text_columns=(0,),
         col_widths=[2, 1, 1],
     )
@@ -304,5 +332,5 @@ def _draw_card(
             wrap=True,
         )
     if rows:
-        _draw_comparison(axes[1, 0], rows, table_note)
+        _draw_comparison(axes[1, 0], rows, _coefficients_word(result), table_note)
     return fig, notes

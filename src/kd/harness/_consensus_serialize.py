@@ -48,6 +48,10 @@ _V1_DATASET_KEYS: Final[frozenset[str]] = frozenset(
         "classes", "adjacency", "instrument_stability",
     }
 )
+
+_V1_DATASET_OPTIONAL_KEYS: Final[frozenset[str]] = frozenset(
+    {"denoising", "other_input_entries"}
+)
 _V1_CLASS_KEYS: Final[frozenset[str]] = frozenset(
     {
         "structure_key", "terms", "native_forms_present", "members",
@@ -342,7 +346,7 @@ def _stability_to_dict(stability: InstrumentStability) -> dict[str, Any]:
 
 
 def _dataset_to_dict(dataset: DatasetConsensus) -> dict[str, Any]:
-    return {
+    payload: dict[str, Any] = {
         "dataset_ref": dataset.dataset_ref,
         "dataset_fingerprint": dataset.dataset_fingerprint,
         "empirical_state": dataset.empirical_state,
@@ -352,6 +356,10 @@ def _dataset_to_dict(dataset: DatasetConsensus) -> dict[str, Any]:
             _stability_to_dict(s) for s in dataset.instrument_stability
         ],
     }
+    if dataset.denoising is not None:
+        payload["denoising"] = dataset.denoising
+        payload["other_input_entries"] = list(dataset.other_input_entries)
+    return payload
 
 
 def _verify_policy_to_dict(policy: Any) -> dict[str, Any]:

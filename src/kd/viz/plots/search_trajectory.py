@@ -8,13 +8,22 @@ from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
+import sympy
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 from matplotlib.transforms import ScaledTranslation
 
 from kd.core.expr import structure_term_key
-from kd.core.expr.sympy_bridge import to_latex
-from kd.viz._result_data import _sketch_fit_note
+from kd.core.expr.expansion import expansion_size
+from kd.core.expr.sympy_bridge import (
+    _derivative_merger,
+    law_coordinates,
+    printed_law_addends,
+    term_basis,
+    to_latex,
+    to_sympy,
+)
+from kd.viz._result_data import _equation_axes, _sketch_fit_note
 from kd.viz.axes import integer_ticks
 from kd.viz.equation_display import RENDER_ERRORS, UNRENDERABLE_NOTE
 from kd.viz.style import (
@@ -31,6 +40,8 @@ from kd.viz.style import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
@@ -47,6 +58,9 @@ _NOTE_WRAP = 95
 
 _LEGEND_DROP = 0.62
 _ROW_GAP = 1.5
+
+
+_MAX_WRITTEN_OUT = 30
 
 
 def _figure(height: float, notes: list[str]) -> tuple[Figure, Axes]:
@@ -71,28 +85,64 @@ def _figure(height: float, notes: list[str]) -> tuple[Figure, Axes]:
     return figure, ax
 
 
-def _term_history(
-    history: list[list[SearchTrajectoryCandidate]],
-) -> list[set[_TermKey]]:
-    return [
-        {
-            (candidate.lhs, structure_term_key(term))
-            for candidate in generation
-            for term in candidate.terms
+def _term_rows(
+    history: list[list[SearchTrajectoryCandidate]], axes: tuple[str, ...]
+) -> tuple[list[set[_TermKey]], dict[_TermKey, _TermKey]]:
+    candidates = [candidate for generation in history for candidate in generation]
+    terms = {term for candidate in candidates for term in candidate.terms}
+    known = law_coordinates([*terms], axes)
+    mergers = {
+        lhs: _derivative_merger([*terms], lhs.rpartition("_")[0], known)
+        for lhs in {candidate.lhs for candidate in candidates}
+    }
+    sources: dict[_TermKey, _TermKey] = {}
+    rows: dict[_TermKey, set[_TermKey]] = {}
+    present: list[set[_TermKey]] = []
+    for generation in history:
+        shown: set[_TermKey] = set()
+        for candidate in generation:
+            for term in candidate.terms:
+                source = (candidate.lhs, structure_term_key(term))
+                if source not in rows:
+                    rows[source] = _rows_of(source, known, mergers[candidate.lhs])
+                for row in rows[source]:
+                    sources[row] = min(source, sources.get(row, source))
+                shown |= rows[source]
+        present.append(shown)
+    return present, sources
+
+
+def _rows_of(
+    source: _TermKey, known: frozenset[str], merge: Callable[[Any], Any]
+) -> set[_TermKey]:
+    lhs, term = source
+    try:
+        parts = [term]
+        expression = to_sympy(term, as_computed=True, coordinates=known)
+        if expansion_size(expression)[1] <= _MAX_WRITTEN_OUT:
+            printed = printed_law_addends(parts, [1.0], lhs=lhs, coordinates=known)
+            parts = [addend.code for addend in printed]
+        names = {
+            "constant" if basis == 1 else f"${sympy.latex(basis)}$"
+            for basis in (merge(term_basis(part, lhs, known)) for part in parts)
+            if basis != 0
         }
-        for generation in history
-    ]
+        return {(lhs, f"${to_latex(lhs)}$: {name}") for name in names}
+    except RENDER_ERRORS:
+        logger.exception("Unrenderable trajectory term %s for target %s", term, lhs)
+        return {source}
 
 
-def _term_labels(keys: list[_TermKey]) -> tuple[list[str], list[str]]:
+def _term_labels(
+    rows: list[_TermKey], sources: dict[_TermKey, _TermKey]
+) -> tuple[list[str], list[str]]:
     labels, notes = [], []
-    for index, (lhs, term) in enumerate(keys):
-        try:
-            labels.append(f"${to_latex(lhs)}$: ${to_latex(term)}$")
-        except RENDER_ERRORS:
-            logger.exception("Unrenderable trajectory term %s for target %s", term, lhs)
-            labels.append(f"unrenderable term {index + 1}")
-            notes.append(f"Term {index + 1}: {UNRENDERABLE_NOTE}.")
+    for index, row in enumerate(rows, start=1):
+        if row == sources[row]:
+            labels.append(f"unrenderable term {index}")
+            notes.append(f"Term {index}: {UNRENDERABLE_NOTE}.")
+        else:
+            labels.append(row[1])
     return labels, notes
 
 
@@ -119,7 +169,7 @@ def _draw_presence(
         vmax=1,
     )
     ax.set_yticks(range(len(labels)), labels)
-    ax.set_ylabel("Fitted term by target")
+    ax.set_ylabel("Term by target")
     ax.grid(False)
     ax.tick_params(axis="y", length=0)
 
@@ -137,7 +187,7 @@ def _draw_presence(
         handles=[
             Patch(facecolor=SURFACE, edgecolor=AXIS, label="Absent"),
             Patch(facecolor=_PRESENT, label="Present"),
-            Patch(facecolor=_EMPTY, label="No eligible candidates"),
+            Patch(facecolor=_EMPTY, label="No valid equation"),
         ],
         loc="upper center",
         bbox_to_anchor=(0.5, 0.0),
@@ -147,16 +197,18 @@ def _draw_presence(
 
 
 def _selected_rows(
-    present: list[set[_TermKey]], max_terms: int | None
+    present: list[set[_TermKey]],
+    sources: dict[_TermKey, _TermKey],
+    max_terms: int | None,
 ) -> tuple[list[_TermKey], list[str], list[str]]:
-    counts = Counter(key for generation in present for key in generation)
-    keys = sorted(counts, key=lambda key: (-counts[key], key))
-    shown = keys if max_terms is None else keys[:max_terms]
-    labels, notes = _term_labels(shown)
-    if len(shown) < len(keys):
+    counts = Counter(row for generation in present for row in generation)
+    rows = sorted(counts, key=lambda row: (-counts[row], sources[row], row))
+    shown = rows if max_terms is None else rows[:max_terms]
+    labels, notes = _term_labels(shown, sources)
+    if len(shown) < len(rows):
         notes.append(
-            f"Showing {len(shown)} of {len(keys)} terms; "
-            f"{len(keys) - len(shown)} omitted from this figure."
+            f"Showing {len(shown)} of {len(rows)} terms; "
+            f"{len(rows) - len(shown)} omitted from this figure."
         )
     return shown, labels, notes
 
@@ -172,8 +224,8 @@ def plot_term_presence(
     ):
         raise ValueError("max_terms must be a positive integer or None")
     history = result.search_trajectory()
-    present = _term_history(history)
-    shown, labels, notes = _selected_rows(present, max_terms)
+    present, sources = _term_rows(history, _equation_axes(result))
+    shown, labels, notes = _selected_rows(present, sources, max_terms)
     if not shown:
         notes.append(
             "No recorded search trajectory"
@@ -199,8 +251,8 @@ def plot_term_presence(
                 transform=ax.transAxes,
             )
         ax.set_xlabel("Recorded iteration")
-        integer_ticks(ax)
-        ax.set_title("Active fitted terms\nTop-k distinct structures")
+        integer_ticks(ax, min_ticks=1)
+        ax.set_title("Terms in the best distinct equations")
     return figure, notes
 
 
@@ -265,11 +317,8 @@ def plot_search_score_distribution(
         better = "lower" if result.score_direction == "min" else "higher"
         ax.set_ylabel(f"{result.score_kind} ({better} is better)")
         ax.set_xlabel("Recorded iteration")
-        integer_ticks(ax)
-        ax.set_title(
-            "Native score distribution\n"
-            "Top-k distinct structures; best representative per structure"
-        )
+        integer_ticks(ax, min_ticks=1)
+        ax.set_title("Scores of the best distinct equations")
     return figure, notes
 
 

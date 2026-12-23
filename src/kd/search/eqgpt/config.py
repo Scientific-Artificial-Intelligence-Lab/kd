@@ -3,8 +3,10 @@
 Deliberately carries NO loop-count field (no ``optimize_epochs`` / ``generations``):
 the Runner owns the loop (facade ``generations`` -> ``max_iterations``),
 mirroring ``SGAConfig`` having no ``generations``. A loop field here would be a
-silent no-op under the Runner, so it is excluded. ``sparsity_alpha`` is required:
-it is a per-problem hyperparameter, not a constant.
+silent no-op under the Runner, so it is excluded. ``sparsity_alpha`` is required
+here, because one class serves three modes whose published settings differ by a
+factor of 50. Its default for a grid is a declaration of the mode ``single_wave``
+(``default_overrides`` in ``plugin.py``), which ``kd.Model`` applies.
 """
 
 from __future__ import annotations
@@ -40,9 +42,10 @@ class EqGPTConfig:
 
     sparsity_alpha: float
     """Weight of the term-count penalty in the reward: a candidate's ``R^2`` is
-    multiplied by ``1 - sparsity_alpha * log10(number of distinct terms)``. It has no
-    default because the value is problem-specific; the Burgers and wave presets pin
-    0.02 and the steady presets 1.0.
+    multiplied by ``1 - sparsity_alpha * log10(number of distinct terms)``.
+    ``kd.Model`` has a default for grid data. The class has none, because the value
+    depends on the problem: the Burgers and wave presets set 0.02, the steady presets
+    1.0. A smaller value keeps small terms of a law, a larger one drops extra terms.
     """
     seed: int = 0
     """Random seed of candidate sampling: it seeds the generator that hands every
@@ -400,10 +403,8 @@ class EqGPTConfig:
         dataclass default, so the preset equals ``EqGPTConfig(sparsity_alpha=
         0.02)``.
 
-        ``**overrides`` layer on top and win, INCLUDING ``sparsity_alpha``: KdV
-        needs ``alpha ~ 0.001`` (per-problem), which is exactly WHY there is
-        no global default and the pinned value stays overridable. Pass e.g.
-        ``burgers_preset(seed=7, samples_per_epoch=100)`` for a faster demo.
+        ``**overrides`` layer on top and win, INCLUDING ``sparsity_alpha``. Pass
+        e.g. ``burgers_preset(seed=7, samples_per_epoch=100)`` for a faster demo.
         """
         defaults: dict[str, Any] = {"sparsity_alpha": 0.02}
         defaults.update(overrides)

@@ -38,7 +38,10 @@ PLOT_INFOS: Final[tuple[PlotInfo, ...]] = (
     PlotInfo(
         name="term_balance",
         title=f"{_TITLE_PREFIX}: term balance",
-        description="Per-term column RMS with the free-pivot column highlighted.",
+        description=(
+            "Root mean square of each term over the data points. The highlighted "
+            "term is the one the other terms are fitted against."
+        ),
     ),
     PlotInfo(
         name="surrogate_fit",

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import re
 import uuid
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -50,6 +51,7 @@ PREVIEW_FILE = "preview.json"
 UPLOAD_FILE = "upload.json"
 _ID_HEX_DIGITS = 16
 _CHUNK_BYTES = 1024 * 1024
+_PERIODIC = re.compile(r":periodic=(\w+=[PN](?:,\w+=[PN])*)")
 
 
 
@@ -71,9 +73,10 @@ def list_datasets(settings: SettingsDep) -> DatasetList:
 @router.post("/datasets", response_model=DatasetDetail, status_code=201)
 def register_dataset(body: DatasetRegistration, settings: SettingsDep) -> DatasetDetail:
     workspace = settings.workspace
-    dataset_id = "d-" + _digest(
-        body.source.model_dump_json() + body.recipe.model_dump_json()
-    )
+    identity = body.source.model_dump_json() + body.recipe.model_dump_json()
+    if body.noise is not None:
+        identity += body.noise.model_dump_json()
+    dataset_id = "d-" + _digest(identity)
     directory = workspace.dataset_dir(dataset_id)
     if not (directory / DATASET_FILE).exists():
         if isinstance(body.source, CatalogSource):
@@ -82,11 +85,16 @@ def register_dataset(body: DatasetRegistration, settings: SettingsDep) -> Datase
         else:
             upload = _read_upload_record(workspace, body.source.upload_id)
             label, name = upload.filename, dataset_id
+        if body.noise is not None:
+            label += f", {100 * body.noise.level:.3g}% noise"
+            if body.noise.seed:
+                label += f", seed {body.noise.seed}"
         record = DatasetRecord(
             dataset_id=dataset_id,
             label=body.label or label,
             source=body.source,
             recipe=body.recipe,
+            noise=body.noise,
             name=name,
             created_at=datetime.now(UTC),
             reference_available=isinstance(body.source, CatalogSource),
@@ -302,6 +310,22 @@ def _reference(settings: Settings, source: CatalogSource) -> ReferenceEquation:
     return equation
 
 
+def split_fingerprint(fingerprint: str, name: str) -> tuple[str, list[str]]:
+    rest = fingerprint.removeprefix(f"{name}:")
+    found = _PERIODIC.search(rest)
+    if found is None:
+        return rest, []
+    axes = found.group(1).split(",")
+    return (
+        rest.replace(found.group(0), "", 1),
+        [axis.removesuffix("=P") for axis in axes if axis.endswith("=P")],
+    )
+
+
+def periodic_text(axes: list[str]) -> str:
+    return f"{' and '.join(axes)} periodic" if axes else "no periodic axis"
+
+
 def _summary(workspace: Workspace, record: DatasetRecord) -> DatasetSummary:
     preview = workspace.dataset_dir(record.dataset_id) / PREVIEW_FILE
     fingerprint = (
@@ -311,12 +335,20 @@ def _summary(workspace: Workspace, record: DatasetRecord) -> DatasetSummary:
         if preview.exists()
         else None
     )
+    data_key, periodic_axes = (
+        split_fingerprint(fingerprint, record.name)
+        if fingerprint is not None
+        else (None, [])
+    )
     return DatasetSummary(
         dataset_id=record.dataset_id,
         label=record.label,
         source=record.source,
+        noise=record.noise,
         created_at=record.created_at,
         fingerprint=fingerprint,
+        data_key=data_key,
+        periodic_axes=periodic_axes,
         reference_available=record.reference_available,
         reference_shown=workspace.reference_marker(record.dataset_id).exists(),
     )

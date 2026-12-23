@@ -7,7 +7,12 @@ from kd.search.surrogate_log import (
     SURROGATE_TRAIN_LOSS_KEY,
     SURROGATE_VAL_LOSS_KEY,
 )
-from kd.viz.plugin_panels import PanelSet, SeriesPanel, SurrogateCurvePanel
+from kd.viz.plugin_panels import (
+    SURROGATE_CAPTION,
+    PanelSet,
+    SeriesPanel,
+    SurrogateCurvePanel,
+)
 
 
 
@@ -57,58 +62,48 @@ _PANELS = PanelSet(
             name="fitness_spread",
             title="Fitness Spread",
             description=(
-                "Per-generation MEAN GA fitness (NMSE + epsilon*length; lower is "
-                "better) over valid individuals, on a LOG y-axis: single "
-                "blown-up individuals (svd_null_space normalization) push the "
-                "mean into the thousands and a linear axis flattens the range "
-                "the search actually works in. Complements the platform "
-                "'convergence' plot, which draws the single global best (the GA "
-                "keeps its best genome, so the per-generation best is that same "
-                "curve). A generation appears as a gap whenever its mean is "
-                "non-finite — "
-                "one inf-fitness individual suffices, not only all-invalid "
-                "generations."
+                "Average fitness of the valid equations in each generation: the "
+                "fitting error plus a penalty on the length of the equation, lower "
+                "is better. The axis is logarithmic because a few poor equations "
+                "can raise the average by orders of magnitude. The convergence "
+                "figure shows the best fitness. A gap marks a generation whose "
+                "average is not finite."
             ),
             metric=GEN_MEAN_FITNESS_KEY,
             x_label=_X_LABEL,
+            ylabel="mean fitness",
             log_y=True,
         ),
         SeriesPanel(
             name="population_diversity",
             title="Population Diversity",
             description=(
-                "Distinct candidate-expression count per generation over the whole "
-                "population. A collapsing count signals premature convergence."
+                "Number of different equations in the population of each "
+                "generation. A falling number means that the population is filling "
+                "with copies of the same equations."
             ),
             metric=N_UNIQUE_KEY,
             x_label=_X_LABEL,
+            ylabel="different equations",
             count_axis=True,
         ),
         SeriesPanel(
             name="complexity_evolution",
             title="Complexity Evolution",
             description=(
-                "Mean retained-term count (EvaluationResult.complexity — terms "
-                "kept in the final fitted equation) of valid individuals per "
-                "generation. NOT the genome gene count that the epsilon fitness "
-                "penalty acts on: module-internal bloat (more genes per term) "
-                "moves the penalty but not this curve. All-invalid generations "
-                "appear as gaps (nothing was measured)."
+                "Average number of terms in the fitted equations of each "
+                "generation. It counts whole terms, while the length penalty in "
+                "the fitness also counts the factors inside a term. A gap marks a "
+                "generation in which no equation could be fitted."
             ),
             metric=GEN_MEAN_COMPLEXITY_KEY,
             x_label=_X_LABEL,
+            ylabel="mean number of terms",
         ),
         SurrogateCurvePanel(
             name="surrogate_training",
             title="Surrogate Training Curve",
-            description=(
-                "NN_1 surrogate (Xu 2020 §2.2.1) training loss vs epoch (log-y): "
-                "train and — when a validation split exists — validation MSE, with "
-                "the best-validation epoch marked. This is the 'deep learning' "
-                "evidence of the DLGA pipeline — the autograd-derivative source the "
-                "GA reads from. Absent (No data panel) when the surrogate was "
-                "pre-trained or not trained by the platform builder."
-            ),
+            description=SURROGATE_CAPTION,
             epoch_key=SURROGATE_EPOCH_KEY,
             train_key=SURROGATE_TRAIN_LOSS_KEY,
             val_key=SURROGATE_VAL_LOSS_KEY,

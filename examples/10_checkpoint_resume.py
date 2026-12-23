@@ -57,21 +57,20 @@ shutil.rmtree(CKPT_DIR_PHASE2, ignore_errors=True)
 dataset = kd.generate_burgers_data(nx=64, nt=32, nu=0.1, seed=0)
 print(f"Ground truth: {dataset.ground_truth}")
 
-# 2. an internal milestone - a budget-limited first run that checkpoints as it goes.
-# (Stand-in for the run that gets interrupted: if the process died after
-# iteration 5, checkpoint_000004.pt would survive and be resumable.)
+# 2. an internal milestone - a short first run that checkpoints as it goes. It stands in
+# for the run that gets interrupted: if the process died in the middle,
+# the periodic checkpoints written before that would be resumable.
 model = kd.Model(
     algorithm="sga",
-    generations=8,
-    population=12,
+    generations=10,
     seed=0,
     verbose=False,
     checkpoint_dir=CKPT_DIR,
-    checkpoint_every=4,
+    checkpoint_every=5,
 )
 model.fit(dataset)
 
-print("\n--- an internal milestone: 8 generations, checkpointed ---")
+print("\n--- an internal milestone: 10 generations, checkpointed ---")
 print(f"Discovered: {model.result_.equation}")
 print(f"Best AIC: {model.best_score_:.4f}")
 
@@ -104,9 +103,8 @@ print(f"Resume point: {resume_point.path.name} (iteration {resume_point.iteratio
 resumed = kd.Model(
     algorithm="sga",
     # The NEW budget. Iteration numbering restarts at 0 on resume, so this
-    # runs 15 MORE generations on top of the restored search state.
-    generations=15,
-    population=12,
+    # runs 40 MORE generations on top of the restored search state.
+    generations=40,
     seed=0,
     verbose=False,
     # Checkpoint the resumed run too - a second crash is just as fatal. A
@@ -114,17 +112,15 @@ resumed = kd.Model(
     # writes to its OWN fresh directory (one run per dir); resume_from still
     # points at the phase-1 checkpoint the manifest selected.
     checkpoint_dir=CKPT_DIR_PHASE2,
-    checkpoint_every=4,
+    checkpoint_every=5,
 )
 resumed.fit(dataset, resume_from=resume_point.path)
 
-print("\n--- an internal milestone: resumed, +15 generations ---")
+print("\n--- an internal milestone: resumed, +40 generations ---")
 print(f"Discovered: {resumed.result_.equation}")
 print(f"Best AIC: {resumed.best_score_:.4f}")
 
 # 6. The restored best-so-far is the resumed run's starting ratchet, so
 # phase 2 can only match or improve phase 1's AIC - never regress.
-# (Synthetic Burgers converges within a few generations, so the two
-# scores match here; on harder problems the extra budget keeps digging.)
 assert resumed.best_score_ <= model.best_score_ + 1e-9, "Resume lost progress!"
 print("\nResumed best <= phase-1 best: resume kept the search progress.")

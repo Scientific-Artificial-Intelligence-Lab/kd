@@ -60,10 +60,9 @@ LOGGED_METRICS: tuple[str, ...] = (
 )
 
 
-
 _COMPLEXITY_LABEL = "complexity"
-_PYSR_LOSS_LABEL = "pysr_loss"
-_KD_NMSE_LABEL = "kd_nmse"
+_PYSR_LOSS_LABEL = "PySR loss"
+_KD_NMSE_LABEL = "NMSE computed by KD"
 
 
 
@@ -163,8 +162,8 @@ _PANELS = PanelSet(
             name="pareto_front",
             title="Pareto Front",
             description=(
-                "PySR's own complexity/loss Pareto front; the selected model is "
-                "highlighted."
+                "The best loss that PySR reached at each complexity. The star marks "
+                "the selected equation."
             ),
             x_key=PARETO_COMPLEXITY_KEY,
             y_key=PARETO_LOSS_KEY,
@@ -176,10 +175,11 @@ _PANELS = PanelSet(
         ),
         _ParetoPanel(
             name="kd_audit_path",
-            title="KD Audit Path",
+            title="KD Score of the Pareto Front",
             description=(
-                "KD's independent NMSE re-score per Pareto complexity (the audit "
-                "substrate); the selected model is highlighted."
+                "The same equations scored by KD: the normalized error of each one "
+                "after KD fitted its coefficients to the data. The star marks the "
+                "selected equation."
             ),
             x_key=PARETO_COMPLEXITY_KEY,
             y_key=PARETO_NMSE_KEY,
@@ -193,7 +193,9 @@ _PANELS = PanelSet(
             name="score_agreement",
             title="Score Agreement",
             description=(
-                "PySR loss vs KD NMSE per Pareto point -- do the two rankings agree?"
+                "PySR's loss against KD's error for each equation of the front. "
+                "Points that rise together mean that both scores rank the equations "
+                "in the same order."
             ),
             x_key=PARETO_LOSS_KEY,
             y_key=PARETO_NMSE_KEY,

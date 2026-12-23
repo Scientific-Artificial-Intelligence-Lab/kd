@@ -20,6 +20,8 @@ _LOGGER = logging.getLogger(__name__)
 
 _ZERO_COL_EPS = 1e-14
 
+_TABULAR_NEGLIGIBLE_WEIGHT = 1e-14
+
 _TABULAR_ROUNDOFF_FACTOR = 64
 
 
@@ -95,7 +97,11 @@ def _result_or_invalid(
 
 
 def _active_mask(w: Tensor) -> Tensor:
-    return w.abs() > _ZERO_COL_EPS
+    return w != 0.0
+
+
+def _zero_negligible(w: Tensor) -> Tensor:
+    return w.masked_fill(w.abs() <= _TABULAR_NEGLIGIBLE_WEIGHT, 0.0)
 
 
 def _count_active(w: Tensor) -> int:
@@ -312,7 +318,7 @@ def _train_sweep_impl(
         tol=0.0,
     )
     if active_support_only:
-        w_baseline = w_baseline.masked_fill(~_active_mask(w_baseline), 0.0)
+        w_baseline = _zero_negligible(w_baseline)
     mse = _compute_mse(theta, y_1d, w_baseline, n_samples)
     k = _count_active(w_baseline[n_protected:])
     best_aic = score(mse, k)
@@ -330,7 +336,7 @@ def _train_sweep_impl(
             tol=tol,
         )
         if active_support_only:
-            w = w.masked_fill(~_active_mask(w), 0.0)
+            w = _zero_negligible(w)
         mse = _compute_mse(theta, y_1d, w, n_samples)
         k = _count_active(w[n_protected:])
         aic = score(mse, k)

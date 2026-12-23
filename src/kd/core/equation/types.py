@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TypeAlias, TypeVar
 
@@ -70,6 +70,7 @@ class EquationAttrs:
     units: dict[str, str] | None = None
     provenance: str | None = None
     health: dict[str, AttrValue] | None = None
+    coordinates: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

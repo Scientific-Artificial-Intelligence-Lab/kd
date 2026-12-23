@@ -106,7 +106,7 @@ def main() -> None:
 
     # ---- Inspect result ---------------------------------------------------
     logger.info("--- Result ---")
-    logger.info("Best expression: %s", result.best_expression)
+    logger.info("Equation: %s", result.equation)
     logger.info("Best AIC: %.4f", result.best_score)
     logger.info("Iterations: %d", result.iterations)
     logger.info("Early stopped: %s", result.early_stopped)

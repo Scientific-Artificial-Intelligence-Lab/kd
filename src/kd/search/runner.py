@@ -6,7 +6,8 @@ import logging
 import pickle
 import time
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -34,7 +35,8 @@ from kd.core.platform.requirements import (
 )
 from kd.core.platform.sketch_compile import SKETCH_CONFIG_KEY, CompileReport
 from kd.core.verify import verify_equation
-from kd.data.schema import DataTopology, compute_dataset_fingerprint
+from kd.data.denoising import DENOISE_CONFIG_KEY
+from kd.data.schema import DataTopology, PDEDataset, compute_dataset_fingerprint
 from kd.search.callbacks import (
     EarlyStoppingCallback,
     EvaluationBudgetCallback,
@@ -151,6 +153,11 @@ def _stop_reason(fired: list[RunnerCallback], *, spent_before_search: bool) -> s
     return "callback" if fired else "algorithm_done"
 
 
+def _with_axes(equation: Equation, dataset: PDEDataset) -> Equation:
+    axes = tuple(dataset.axis_order or ())
+    return replace(equation, attrs=replace(equation.attrs, coordinates=axes))
+
+
 def _wall_clock_budget(callbacks: list[RunnerCallback]) -> float | None:
     for cb in callbacks:
         if isinstance(cb, WallClockBudgetCallback):
@@ -174,11 +181,18 @@ class ExperimentRunner:
         callbacks: list[RunnerCallback] | None = None,
         *,
         small_term_rtol: float = 0.0,
+        denoising: Mapping[str, Any] | None = None,
+        input_fingerprint: str | None = None,
     ) -> None:
         self._algorithm = algorithm
         self._max_iterations = max_iterations
         self._batch_size = batch_size
         self._small_term_rtol = small_term_rtol
+
+
+
+        self._denoising = denoising
+        self._input_fingerprint = input_fingerprint
         self._callbacks: list[RunnerCallback] = (
             callbacks if callbacks is not None else []
         )
@@ -585,6 +599,8 @@ class ExperimentRunner:
             equation = sketch_outcome.solution
         else:
             equation = self._build_equation(components, final_eval)
+            if equation is not None:
+                equation = _with_axes(equation, components.dataset)
         if final_eval.form is Form.HOMOGENEOUS:
             lhs_label = HOMOGENEOUS_LHS_LABEL
         elif isinstance(equation, Evolution):
@@ -751,6 +767,7 @@ class ExperimentRunner:
                 full_verify=None,
                 failure="lift: no liftable law from final_eval",
             )
+        lifted = _with_axes(lifted, components.dataset)
 
         try:
             verdict = task.sketch.matches(lifted)
@@ -913,6 +930,8 @@ class ExperimentRunner:
             ).provider_kind
         if self._drops_small_terms():
             config["small_term_rtol"] = self._small_term_rtol
+        if self._denoising is not None:
+            config[DENOISE_CONFIG_KEY] = copy.deepcopy(dict(self._denoising))
         if self._task is not None:
 
 
@@ -927,7 +946,11 @@ class ExperimentRunner:
         from kd import __version__ as kd_version
 
         return RunManifest(
-            dataset_cache_fingerprint=compute_dataset_fingerprint(components.dataset),
+            dataset_cache_fingerprint=(
+                compute_dataset_fingerprint(components.dataset)
+                if self._input_fingerprint is None
+                else self._input_fingerprint
+            ),
             kd_version=kd_version,
             seed=self._algorithm.config.get("seed"),
 
@@ -1029,12 +1052,15 @@ class ExperimentRunner:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = (
-            build_checkpoint_payload(self._current_iteration, self._algorithm)
+            build_checkpoint_payload(
+                self._current_iteration, self._algorithm, denoising=self._denoising
+            )
             if self._task is None
             else build_checkpoint_payload(
                 self._current_iteration,
                 self._algorithm,
                 task=self._task,
+                denoising=self._denoising,
             )
         )
         atomic_torch_save(
@@ -1047,17 +1073,18 @@ class ExperimentRunner:
         self,
         path: Path,
         *,
+        payload: dict[str, Any] | None = None,
         config_guard: Callable[[object, object], None] | None = None,
         dataset_guard: Callable[[object], None] | None = None,
         resume_source: dict[str, Any] | None = None,
         reseed: bool = False,
     ) -> None:
-        raw = self._torch_load_checkpoint(Path(path))
-        data = self._validate_checkpoint_payload(raw)
-        if config_guard is not None:
-            config_guard(data.get("config"), data.get("config_canon_scheme"))
+        data = self.read_checkpoint(path) if payload is None else payload
+        self._check_payload_algorithm(data)
         if dataset_guard is not None:
             dataset_guard(data.get("dataset_fingerprint"))
+        if config_guard is not None:
+            config_guard(data.get("config"), data.get("config_canon_scheme"))
         self._resume_source = resume_source
         self._algorithm.state = data["algorithm_state"]
         if reseed:
@@ -1076,6 +1103,10 @@ class ExperimentRunner:
             "Loaded checkpoint from %s (iteration=%d)", path, self._current_iteration
         )
 
+    @classmethod
+    def read_checkpoint(cls, path: Path) -> dict[str, Any]:
+        return cls._validate_checkpoint_payload(cls._torch_load_checkpoint(Path(path)))
+
     @staticmethod
     def _torch_load_checkpoint(path: Path) -> object:
         try:
@@ -1087,7 +1118,8 @@ class ExperimentRunner:
                 f"not a kd checkpoint payload (corrupt or truncated file): {path}"
             ) from exc
 
-    def _validate_checkpoint_payload(self, data: object) -> dict[str, Any]:
+    @staticmethod
+    def _validate_checkpoint_payload(data: object) -> dict[str, Any]:
         if not isinstance(data, dict):
             raise ValueError(
                 f"not a kd checkpoint payload: expected a dict, "
@@ -1123,6 +1155,9 @@ class ExperimentRunner:
                 "not a kd checkpoint payload: 'algorithm_state' must be a "
                 f"dict, got {type(algorithm_state).__name__}"
             )
+        return data
+
+    def _check_payload_algorithm(self, data: Mapping[str, Any]) -> None:
         payload_algorithm = data.get("algorithm")
 
 
@@ -1138,7 +1173,6 @@ class ExperimentRunner:
                 f"algorithm {payload_algorithm!r} but this runner drives "
                 f"{plugin_algorithm!r}"
             )
-        return data
 
 
 __all__ = [

@@ -18,6 +18,10 @@ _FONTSET = "dejavusans"
 _DUMMY_GLYPH = 0xA4
 
 
+
+_CODE_FIELD = 2
+
+
 class MathTypesetError(ValueError):
     pass
 
@@ -35,7 +39,7 @@ def _layout(tex: str) -> Path:
 
         raise MathTypesetError("nesting too deep for mathtext") from exc
     if chr(_DUMMY_GLYPH) not in tex and any(
-        code == _DUMMY_GLYPH for _font, _size, code, _x, _y in glyphs
+        glyph[_CODE_FIELD] == _DUMMY_GLYPH for glyph in glyphs
     ):
         raise MathTypesetError("a symbol has no glyph in the mathtext fonts")
     vertices, codes = to_path.get_text_path(prop, text, ismath=True)

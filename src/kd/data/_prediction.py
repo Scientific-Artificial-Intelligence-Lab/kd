@@ -30,4 +30,5 @@ def _predicted_dataset(dataset: PDEDataset, predicted: dict[str, Tensor]) -> PDE
         axis_order=list(dataset.axis_order),
         fields=fields,
         ground_truth=None,
+        smoothed_by="network",
     )

@@ -77,7 +77,7 @@ def main() -> None:
 
     logger.info("Running SGA (%d generations) ...", GENERATIONS)
     result = runner.run(components)
-    logger.info("Best expression: %s", result.best_expression)
+    logger.info("Equation: %s", result.equation)
     logger.info("Best AIC: %.4f", result.best_score)
 
     SAVE_PATH.parent.mkdir(parents=True, exist_ok=True)

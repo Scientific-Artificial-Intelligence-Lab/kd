@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import time
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -10,7 +13,12 @@ import matplotlib.pyplot as plt
 import torch
 from matplotlib.animation import PillowWriter
 
-from kd.core.equation import DEFAULT_LHS_LABEL, Form
+from kd.core.equation import (
+    DEFAULT_LHS_LABEL,
+    Evolution,
+    Form,
+    render_lhs_label,
+)
 from kd.core.oom import is_cpu_alloc_failure
 from kd.data.schema import DataTopology
 from kd.viz.axes import FULL_FIGURE
@@ -24,7 +32,7 @@ from kd.viz.plots.comparison import (
     render_overlaid_convergence,
     summary_table_figsize,
 )
-from kd.viz.plots.convergence import plot_convergence
+from kd.viz.plots.convergence import has_one_score, plot_convergence
 from kd.viz.plots.equation import plot_equation
 from kd.viz.plots.equation_tree import plot_equation_tree
 from kd.viz.plots.error_heatmap import plot_error_heatmap
@@ -48,7 +56,7 @@ from kd.viz.report import (
 from kd.viz.style import DPI, FIGSIZE_SINGLE, style_context
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
@@ -56,6 +64,9 @@ if TYPE_CHECKING:
     from kd.core.integrator import IntegrationResult
     from kd.data.schema import PDEDataset
     from kd.search.result import ExperimentResult
+
+
+    _FigSize = tuple[float, float] | Callable[[ExperimentResult], tuple[float, float]]
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +91,7 @@ _AUTOGRAD_DOMAIN_NOTE = (
     "Domain note: this run fitted derivatives in an autograd / NN-smoothed "
     "domain. Forward time integration necessarily applies "
     "finite-difference spatial derivatives to the evolved states (the same "
-    " stencils as the data pipeline; no autograd surrogate exists for "
+    "finite-difference stencils as the data pipeline; no autograd surrogate exists for "
     "integrator states). Integrating autograd-fitted coefficients with "
     "finite-difference derivatives is an inherent approximation of this plot: "
     "final_eval (fit quality in the autograd domain) and field-comparison "
@@ -97,6 +108,21 @@ _INTEGRATION_DEGRADED_NOTE = (
     "Integration-dependent plots (field comparison, time slices, error "
     "heatmap) are rendered in degraded form; other plots and metrics are "
     "unaffected."
+)
+
+
+
+_TIME_ORDER_NOTE = (
+    "KD integrates equations of first order in time. The left side of this "
+    "equation is {lhs}, so the report has no field comparison, time slices or "
+    "error heatmap."
+)
+
+
+_REPORT_SECONDS = 60.0
+_INTEGRATION_TIMEOUT_NOTE = (
+    "The time integration of the equation did not finish within the "
+    f"{_REPORT_SECONDS:g} s that a report allows for it."
 )
 
 
@@ -245,14 +271,18 @@ class VizEngine:
             (or requesting ``animate`` on non-2D data) skips the
             corresponding figure families; each skip is disclosed in
             ``report.warnings`` rather than silently shrinking the
-            figure set.
+            figure set. A time integration still running 60 s after the
+            start of the report is stopped, and its figures say so. An
+            equation of higher order in time has no figure of an integrated
+            field, which one warning explains.
         """
+        deadline = time.monotonic() + _REPORT_SECONDS
 
 
         field_shape, no_grid = _scatter_aware_field_shape(dataset)
 
         report = self.render_universal(
-            result, field_shape=field_shape, infer_grid=not no_grid
+            result, field_shape=field_shape, infer_grid=not no_grid, dataset=dataset
         )
 
 
@@ -264,9 +294,9 @@ class VizEngine:
         if not tabular or result.equation is not None:
             path, warnings = self._render_one(
                 "coefficient_bar",
-                plot_coefficient_bar,
+                partial(plot_coefficient_bar, dataset=dataset),
                 result,
-                figsize=coefficient_bar_figsize(result),
+                figsize=partial(coefficient_bar_figsize, dataset=dataset),
             )
             if path is not None:
                 report.figures.append(path)
@@ -280,7 +310,9 @@ class VizEngine:
                 notes.append(_ANIMATION_TOPOLOGY_NOTE)
             self._merge_warnings(report, notes)
         elif dataset is not None:
-            self._render_field_comparison(result, dataset, report, animate=animate)
+            self._render_field_comparison(
+                result, dataset, report, deadline=deadline, animate=animate
+            )
         else:
             notes = [_NO_DATASET_NOTE]
             if animate:
@@ -323,6 +355,7 @@ class VizEngine:
         *,
         field_shape: tuple[int, ...] | None = None,
         infer_grid: bool = True,
+        dataset: PDEDataset | None = None,
     ) -> ReportResult:
         """Render universal plots from an ExperimentResult.
 
@@ -343,6 +376,7 @@ class VizEngine:
                 square-shape guess. ``False`` (set by ``render_all`` for
                 SCATTERED data) forces "No spatial data" instead of a
                 fabricated grid.
+            dataset: The data of the run, for the equation tree.
 
         Returns:
             ReportResult with generated figure paths and warnings.
@@ -350,34 +384,27 @@ class VizEngine:
         report = ReportResult()
 
 
-        tier1_specs = [
-            ("convergence", plot_convergence, _UNIVERSAL_FIGSIZE),
+        tier1_specs: list[tuple[str, Any, _FigSize]] = [
             ("parity", plot_parity, _UNIVERSAL_FIGSIZE),
             ("equation", plot_equation, _EQUATION_FIGSIZE),
-            ("equation_tree", plot_equation_tree, _UNIVERSAL_FIGSIZE),
+            (
+                "equation_tree",
+                partial(plot_equation_tree, dataset=dataset),
+                _UNIVERSAL_FIGSIZE,
+            ),
         ]
         if result.has_pareto_front():
             tier1_specs.append(
-                (
-                    "pareto_front_table",
-                    plot_pareto_table,
-                    pareto_table_figsize(len(result.pareto_front())),
-                )
+                ("pareto_front_table", plot_pareto_table, pareto_table_figsize)
             )
 
-        for name, plot_fn, figsize in tier1_specs:
-            path, warnings = self._render_one(
-                name,
-                plot_fn,
-                result,
-                figsize=figsize,
+        if not has_one_score(result):
+            self._render_tier1(
+                [("convergence", plot_convergence, _UNIVERSAL_FIGSIZE)], result, report
             )
-            if path is not None:
-                report.figures.append(path)
-            self._merge_warnings(report, warnings)
-
-            if name == "convergence" and result.has_search_trajectory():
-                self._render_search_trajectory(result, report)
+        if result.has_search_trajectory():
+            self._render_search_trajectory(result, report)
+        self._render_tier1(tier1_specs, result, report)
 
 
         path, warnings = self._render_tier2(
@@ -392,6 +419,19 @@ class VizEngine:
         self._merge_warnings(report, warnings)
 
         return report
+
+    def _render_tier1(
+        self,
+        specs: list[tuple[str, Any, _FigSize]],
+        result: ExperimentResult,
+        report: ReportResult,
+    ) -> None:
+        """Render each ``(name, plot function, figure size)`` into ``report``."""
+        for name, plot_fn, figsize in specs:
+            path, warnings = self._render_one(name, plot_fn, result, figsize=figsize)
+            if path is not None:
+                report.figures.append(path)
+            self._merge_warnings(report, warnings)
 
     def _render_search_trajectory(
         self, result: ExperimentResult, report: ReportResult
@@ -597,6 +637,8 @@ class VizEngine:
             return plugin_specs
 
         for plot_info in plot_infos:
+            if not plot_info.has_data:
+                continue
 
 
 
@@ -647,6 +689,7 @@ class VizEngine:
         dataset: PDEDataset,
         report: ReportResult,
         *,
+        deadline: float,
         animate: bool = False,
     ) -> None:
         """Render field comparison and Tier 2 plots that need dataset."""
@@ -677,8 +720,60 @@ class VizEngine:
             return
 
 
+
+        order_note = self._maybe_time_order_note(result)
+        if order_note is None:
+            integration_result = self._integrate(
+                result, dataset, report, deadline=deadline
+            )
+            self._render_integrated(
+                "field_comparison",
+                plot_field_comparison,
+                dataset,
+                integration_result,
+                report,
+            )
+        else:
+            from kd.core.integrator import IntegrationResult
+
+            integration_result = IntegrationResult(success=False, warning=order_note)
+            self._merge_warnings(report, [order_note])
+
+
+        if animate:
+            path, warnings = self._render_animation(
+                dataset=dataset,
+                integration_result=integration_result,
+            )
+            if path is not None:
+                report.data_files.append(path)
+            self._merge_warnings(report, warnings)
+
+
+        self._render_pde_residual(result, dataset, report)
+
+        if order_note is None:
+            for name, plot_fn in (
+                ("time_slices", plot_time_slices),
+                ("error_heatmap", plot_error_heatmap),
+            ):
+                self._render_integrated(
+                    name, plot_fn, dataset, integration_result, report
+                )
+
+    def _integrate(
+        self,
+        result: ExperimentResult,
+        dataset: PDEDataset,
+        report: ReportResult,
+        *,
+        deadline: float,
+    ) -> IntegrationResult:
+        """Integrate the equation and put what the reader must know in ``report``."""
         try:
-            integration_result, prune_notes = build_integration_result(result, dataset)
+            integration_result, prune_notes = build_integration_result(
+                result, dataset, deadline=deadline
+            )
         except ValueError as exc:
 
 
@@ -690,6 +785,11 @@ class VizEngine:
             integration_result = IntegrationResult(success=False, warning=str(exc))
             prune_notes = []
         self._merge_warnings(report, prune_notes)
+
+        if integration_result.timed_out:
+            integration_result = replace(
+                integration_result, warning=_INTEGRATION_TIMEOUT_NOTE
+            )
 
 
 
@@ -711,47 +811,19 @@ class VizEngine:
         autograd_note = self._maybe_autograd_domain_note(result)
         if autograd_note:
             self._merge_warnings(report, [autograd_note])
+        return integration_result
 
+    def _render_integrated(
+        self,
+        name: str,
+        plot_fn: Any,
+        dataset: PDEDataset,
+        integration_result: IntegrationResult,
+        report: ReportResult,
+    ) -> None:
+        """Render one Tier 2 plot of the integrated field into ``report``."""
         path, warnings = self._render_tier2(
-            "field_comparison",
-            plot_field_comparison,
-            dataset=dataset,
-            integration_result=integration_result,
-        )
-        if path is not None:
-            report.figures.append(path)
-        self._merge_warnings(report, warnings)
-
-
-        if animate:
-            path, warnings = self._render_animation(
-                dataset=dataset,
-                integration_result=integration_result,
-            )
-            if path is not None:
-                report.data_files.append(path)
-            self._merge_warnings(report, warnings)
-
-
-        self._render_pde_residual(result, dataset, report)
-
-
-        path, warnings = self._render_tier2(
-            "time_slices",
-            plot_time_slices,
-            dataset=dataset,
-            integration_result=integration_result,
-        )
-        if path is not None:
-            report.figures.append(path)
-        self._merge_warnings(report, warnings)
-
-
-        path, warnings = self._render_tier2(
-            "error_heatmap",
-            plot_error_heatmap,
-            dataset=dataset,
-            integration_result=integration_result,
+            name, plot_fn, dataset=dataset, integration_result=integration_result
         )
         if path is not None:
             report.figures.append(path)
@@ -769,6 +841,14 @@ class VizEngine:
         for msg in warnings:
             if msg not in report.warnings:
                 report.warnings.append(msg)
+
+    @staticmethod
+    def _maybe_time_order_note(result: ExperimentResult) -> str | None:
+        """Why the integrator does not apply, for an order above one in time."""
+        equation = result.equation
+        if not isinstance(equation, Evolution) or equation.lhs_spec.order == 1:
+            return None
+        return _TIME_ORDER_NOTE.format(lhs=render_lhs_label(equation.lhs_spec))
 
     @staticmethod
     def _maybe_autograd_domain_note(result: ExperimentResult) -> str | None:
@@ -938,12 +1018,13 @@ class VizEngine:
         plot_fn: Any,
         result: ExperimentResult,
         *,
-        figsize: tuple[float, float] = _UNIVERSAL_FIGSIZE,
+        figsize: _FigSize = _UNIVERSAL_FIGSIZE,
     ) -> tuple[Path | None, list[str]]:
         """Create figure, apply style, call plot_fn, save, close.
 
         Per-plot error isolation: a failing plot does not prevent other
-        plots or the report from being generated.
+        plots or the report from being generated. A size that depends on the
+        result is given as a function of it, so its errors are isolated too.
 
         The Axes is created INSIDE the style context: axis/tick label sizes
         fix at Axes creation, so a figure born outside the context keeps
@@ -957,8 +1038,12 @@ class VizEngine:
             Tuple of (saved file path or None on error, warnings).
         """
         with style_context(self._style):
-            fig, ax = _new_axes(name, figsize)
+            fig, ax = _new_axes(
+                name, _UNIVERSAL_FIGSIZE if callable(figsize) else figsize
+            )
         try:
+            if callable(figsize):
+                fig.set_size_inches(figsize(result))
             warnings = plot_fn(result, ax, style=self._style)
             path = self._output_dir / f"{name}.{_SVG_FORMAT}"
             _drop_card_heading(fig, _figure_title_from_path(path))

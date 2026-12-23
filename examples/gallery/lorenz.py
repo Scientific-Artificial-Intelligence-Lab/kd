@@ -1,15 +1,15 @@
-"""Gallery: the Lorenz attractor, discovered from two noisy trajectories.
+"""Gallery: the Lorenz attractor, discovered from four noisy trajectories.
 
 kd's Lorenz system (``generate_ode_trajectories("chaotic")``: sigma 10,
-rho 28, beta 8/3, t in [0, 8], here 961 samples) gives two trajectories from
-initial states drawn with seed 0. Each state of each trajectory receives
+rho 28, beta 8/3, t in [0, 8], here 961 samples) gives four trajectories
+from initial states drawn with seed 0. Each state of each trajectory receives
 Gaussian noise with a standard deviation of exactly 1 % of that state's
 standard deviation (``kd.data.xu2020_relative``). Central differences of
 noisy samples this close together are mostly noise, so the derivatives come
 from one neural network per trajectory, fitted to the noisy states and
 differentiated by autograd (``prepare_trajectory_regression``). SGA then fits
-one law per state on that state's regression table, with the settings of kd's
-ODE recovery test (200 generations, population 40, depth 4, width 5) and the
+one law per state on that state's regression table, with 25 generations, the
+population, depth and width of kd's ODE recovery test (40, 4 and 5) and the
 complexity penalty ``aic_ratio`` halved to 0.5; the search seed, shared by
 the three fits, is the command-line argument. The three laws are integrated
 together from each trajectory's first noisy sample and compared with the
@@ -23,7 +23,7 @@ noisy samples.
 
 Outputs in ``examples/gallery/out/lorenz/``:
 
-    lorenz-cover.png both trajectories in 3D, observed and integrated
+    lorenz-cover.png the trajectories in 3D, observed and integrated
     lorenz-states.png x, y, z of one trajectory against time, t <= WINDOW
     lorenz.mp4 the 3D curves growing over time, 300 frames at 24 fps
     report-d?_dt/ one HTML report per state law
@@ -62,10 +62,10 @@ from kd.viz.plots import (
 from kd.viz.style import SAVE_DPI
 
 OUT = Path(__file__).parent / "out" / "lorenz"
-SYSTEM, DATA_SEED, N_TRAJECTORIES, N_POINTS = "chaotic", 0, 2, 961
+SYSTEM, DATA_SEED, N_TRAJECTORIES, N_POINTS = "chaotic", 0, 4, 961
 NOISE, NOISE_SEED = 0.01, 1000
 NN = TrajectoryNNConfig(seed=0, hidden_sizes=(128, 128, 128), max_epochs=20000)
-SEARCH = {"generations": 200, "population": 40, "depth": 4, "width": 5}
+SEARCH = {"generations": 25, "population": 40, "depth": 4, "width": 5}
 AIC_RATIO, SEARCH_SEED = 0.5, int(sys.argv[1])
 TRIM = 2
 # The state panels show one trajectory (one colour pair per figure), cut where
@@ -83,7 +83,7 @@ started = time.perf_counter()
 environment = environment_fingerprint()
 system = ODE_SYSTEMS[SYSTEM]
 
-# 1. Data: two trajectories of kd's Lorenz system.
+# 1. Data: four trajectories of kd's Lorenz system.
 clean = generate_ode_trajectories(
     SYSTEM, seed=DATA_SEED, n_trajectories=N_TRAJECTORIES, n_points=N_POINTS
 )
@@ -130,9 +130,9 @@ for state in system.state_vars:
         [float(scalar.value) for _, scalar in equation.terms],
     )
     models[table.target_name] = model
-    log.info("Discovered: %s", model.best_expr_)
+    log.info("Discovered: %s", equation)
 
-# 5. Forward: integrate the three laws together along both trajectories.
+# 5. Forward: integrate the three laws together along every trajectory.
 forward = kd.forward_error_trajectories(observed, laws)
 log.info("Forward error, full interval: %s %s", forward.value, forward.reason)
 
@@ -172,7 +172,7 @@ windowed = dataclasses.replace(
 window_forward = kd.forward_error_trajectories(windowed, laws)
 log.info("Forward error, %s for t <= %s: %s", SHOWN, WINDOW, window_forward.value)
 
-# 8. Cover: both trajectories in 3D, observed and integrated.
+# 8. Cover: the trajectories in 3D, observed and integrated.
 cover_notes = plot_trajectory_overlay(observed, forward.predicted)
 plt.gcf().savefig(OUT / "lorenz-cover.png", dpi=SAVE_DPI)
 
@@ -249,7 +249,7 @@ record = {
     "cost": {t: m.result_.run_record.to_dict()["cost"] for t, m in models.items()},
     "discovered": {
         t: {
-            "equation": m.best_expr_,
+            "equation": str(m.result_.equation),
             "terms": laws[t][0],
             "coefficients": laws[t][1],
             "score_kind": m.result_.score_kind,

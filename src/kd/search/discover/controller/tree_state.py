@@ -78,21 +78,18 @@ def parents_siblings(
     batch_size, prefix_length = token_matrix.shape
     parents = np.full(batch_size, empty_parent, dtype=np.int32)
     siblings = np.full(batch_size, empty_sibling, dtype=np.int32)
-    for row in range(batch_size):
-        last_token = int(token_matrix[row, -1])
-        if arity_vector[last_token] > 0:
-            parents[row] = int(parent_vector[last_token])
-            continue
 
-        dangling = 0
-        for offset in range(prefix_length):
-            token_index = prefix_length - offset - 1
-            token = int(token_matrix[row, token_index])
-            dangling += int(arity_vector[token]) - _ARITY_SLOT_CONSUMPTION
-            if dangling == 0:
-                parents[row] = int(parent_vector[token])
-                siblings[row] = int(token_matrix[row, token_index + 1])
-                break
+    last_tokens = token_matrix[:, -1]
+    first_child = arity_vector[last_tokens] > 0
+    parents[first_child] = parent_vector[last_tokens[first_child]]
+
+
+    slot_changes = arity_vector[token_matrix[:, ::-1]] - _ARITY_SLOT_CONSUMPTION
+    closed = np.cumsum(slot_changes, axis=1) == 0
+    rows = np.flatnonzero(~first_child & closed.any(axis=1))
+    parent_positions = prefix_length - 1 - closed[rows].argmax(axis=1)
+    parents[rows] = parent_vector[token_matrix[rows, parent_positions]]
+    siblings[rows] = token_matrix[rows, parent_positions + 1]
     return parents, siblings
 
 

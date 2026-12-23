@@ -11,6 +11,7 @@ import sympy
 from sympy.core.function import AppliedUndef
 
 from kd.core.expr.executor import DIFF_OPERATOR_PATTERN
+from kd.core.expr.expansion import bounded_derivative, bounded_expand
 from kd.core.expr.sympy_bridge import to_sympy
 
 
@@ -119,7 +120,7 @@ def _total_derivative(expr: Any, axis: str, frame: _Frame) -> Any:
         inner = _derivative_symbol(base, (*axes, axis), frame)
         if inner != 0:
             total += sympy.diff(expr, symbol) * inner
-    return total
+    return bounded_derivative(total)
 
 
 def _expand_operators(expr: Any, frame: _Frame) -> Any:
@@ -194,7 +195,7 @@ def _keys(term: str, frame: _Frame) -> frozenset[str]:
     _check_operators(term, frame)
     expr = _expand_operators(_rename_derivatives(raw, frame), frame)
     sums: dict[str, complex] = {}
-    for part in sympy.Add.make_args(sympy.expand(_one_number_spelling(expr))):
+    for part in sympy.Add.make_args(bounded_expand(_one_number_spelling(expr))):
 
 
         constant: list[Any] = []

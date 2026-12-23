@@ -61,7 +61,9 @@ def sealed_equation(
     if inputs is None:
         return None
     label, coefficients = inputs
-    return format_pde(law["support"], coefficients, lhs=label, sig_figs=0)
+    return format_pde(
+        law["support"], coefficients, lhs=label, sig_figs=0, as_computed=True
+    )
 
 
 def sealed_equation_line(
@@ -72,8 +74,8 @@ def sealed_equation_line(
         return None
     label, coefficients = inputs
     first, *rest = (
-        _signed_term(term, coefficient)
-        for term, coefficient in zip(law["support"], coefficients, strict=True)
+        _signed_term(law["support"], index, coefficient, label)
+        for index, coefficient in enumerate(coefficients)
     )
     line = f"{label} = {first}"
     for text in rest:
@@ -81,10 +83,19 @@ def sealed_equation_line(
     return line
 
 
-def _signed_term(term: str, coefficient: float) -> str:
+def _signed_term(support: list[str], index: int, coefficient: float, lhs: str) -> str:
+    weight = coefficient if coefficient != 0.0 else 1.0
+    rhs = format_pde(
+        support,
+        [weight] * len(support),
+        lhs=lhs,
+        selected_indices=[index],
+        sig_figs=0,
+        as_computed=True,
+        merge_orders=False,
+    ).rhs
     if coefficient == 0.0:
-        return f"0*({format_pde([term], [1.0], sig_figs=0).rhs})"
-    rhs = format_pde([term], [coefficient], sig_figs=0).rhs
+        return f"0*({rhs})"
     return f"({rhs})" if rhs.is_Add else str(rhs)
 
 

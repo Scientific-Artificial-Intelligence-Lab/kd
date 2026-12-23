@@ -27,8 +27,6 @@ _MINIMAL_VALUES: dict[tuple[str, str, str], Any] = {
 
     ("discover", "mode2", "pinn"): {},
 
-
-    ("eqgpt", "single_wave", "sparsity_alpha"): 0.02,
     ("eqgpt", "steady", "sparsity_alpha"): 1.0,
     ("eqgpt", "steady", "steady_activation"): "sin",
 }

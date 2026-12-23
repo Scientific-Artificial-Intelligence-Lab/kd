@@ -11,7 +11,7 @@ composition r.
 
 Two engines run on the same 74-row table:
 
-- PySR: genetic-programming symbolic regression (small demo budget).
+- PySR: genetic-programming symbolic regression with a Pareto front.
 - DISCOVER: RL-guided expression search with a Pareto front over accuracy
   and expression size.
 
@@ -29,34 +29,13 @@ print(f"Samples: {dataset.X.shape[0]}")
 print(f"Features: {list(dataset.var_names)} -> {dataset.target_name}")
 
 # --- PySR -------------------------------------------------------------------
-# Small budget: enough to demonstrate the end-to-end API quickly. Increase
-# generations/populations/maxsize for a serious search.
-pysr_model = Model(
-    "pysr",
-    generations=5,
-    population_size=20,
-    populations=2,
-    maxsize=10,
-    verbose=False,
-).fit(dataset)
-
-print()
-print("[pysr]")
-print(f"Best expr: {pysr_model.result_.equation}")
-print(f"Best NMSE: {pysr_model.best_score_:.6g}")
+# Default settings: +, -, *, / and sin, cos, exp, log, expressions of up to 20
+# nodes, 50 iterations.
+pysr_model = Model("pysr", seed=0, verbose=False).fit(dataset)
 
 # --- DISCOVER ---------------------------------------------------------------
-# RL-guided expression search with per-candidate constant fitting. Budget:
-# 200 generations x batch 1000: about 17 minutes with OMP_NUM_THREADS=1,
-# about 30 minutes with PyTorch's default thread count on a 24-core CPU.
-#
-# Tabular scoring is scale-free: each Pareto entry's expression is the raw
-# candidate and the fitted outer coefficient is published in ``entry.scale``.
-# At seed 0 this budget puts the published law on the front: the
-# complexity-5 entry ``div(r, add(0.0737, R_F))`` with scale 6.634
-# normalizes to r/(0.151*R_F + 0.0111), next to the paper's
-# r/(0.147*R_F + 0.0114). At 100 generations x batch 500 the seed-0 front
-# does not contain the form r/(a*R_F + b).
+# RL-guided expression search with per-candidate constant fitting: 200
+# generations of 1000 candidates, about 9 minutes on a laptop processor.
 discover_model = Model(
     "discover",
     generations=200,
@@ -67,14 +46,28 @@ discover_model = Model(
     verbose=False,
 ).fit(dataset)
 
-print()
-print("[discover]")
-print(f"Best expr: {discover_model.result_.equation}")
-print(f"Best reward: {discover_model.best_score_:.6g}")
-print("Pareto front (loss = NMSE of the scale-fitted candidate):")
-for entry in discover_model.result_.pareto_front():
-    scale = "-" if entry.scale is None else f"{entry.scale:.4g}"
-    print(
-        f" complexity={entry.complexity:2d} loss={entry.loss:.4g} "
-        f"scale={scale} {to_sympy(entry.expression)}"
-    )
+# --- The two Pareto fronts --------------------------------------------------
+# Each entry is one trade-off between size and accuracy. Scoring is
+# scale-free: an entry's law is ``entry.scale`` times its expression. The
+# published law
+#
+# V_S = r / (0.147*R_F + 0.0114)
+#
+# is on both fronts. DISCOVER writes it as ``r/(R_F + 0.0737)`` with scale
+# 6.634, which is r/(0.151*R_F + 0.0111). Three of the 74 rows were measured at
+# r = 0, where this law gives 0 and the measured volumes are 4 to 6 mL, so
+# each algorithm's selected answer is another entry of its front.
+for label, model, loss in (
+    ("pysr", pysr_model, "mean squared error"),
+    ("discover", discover_model, "NMSE"),
+):
+    print()
+    print(f"[{label}]")
+    print(f"Discovered: {model.result_.equation}")
+    print(f"Pareto front (loss = {loss}):")
+    for entry in model.result_.pareto_front():
+        scale = "-" if entry.scale is None else f"{entry.scale:.4g}"
+        print(
+            f" complexity={entry.complexity:2d} loss={entry.loss:.4g} "
+            f"scale={scale} {to_sympy(entry.expression)}"
+        )

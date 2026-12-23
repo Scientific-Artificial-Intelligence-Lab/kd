@@ -84,7 +84,7 @@ on `platform_nmse` 32 times. Forward error was capped at 10 s per candidate
 there and was undefined for 173 of 698 candidates.
 <!-- /shell -->
 
-When omitted, `generations` is {DEFAULT_GENERATIONS} where consumed and a
+When omitted, `generations` takes the default on the instrument's card, and a
 fresh run uses seed {DEFAULT_SEED}. Supply `seed` separately from `params`.
 A resumed run inherits its seed; `reseed` derives a new random stream from
 restored search state. A new segment's generation budget is additional work.
@@ -390,9 +390,11 @@ Recipe, by data features:
    a fourth-order one two or three above). Write one derived input at the
    knee and one or two at higher counts, with `time_window` 7 or 11.
 3. Run the cheap finite-difference searches on the derived inputs, not on the
-   raw input, and compare their supports as you would on clean data. A
-   default library cannot spell a third or fourth derivative or a cubic
-   field: pass `terms` where the data report's order or the fit says so.
+   raw input, and compare their supports as you would on clean data. The
+   defaults of `pysindy`, `pysr`, `dlga` and `discover` reach the third
+   derivative, those of `pysindy` and `discover` also a cubic field. Pass
+   `terms` for a fourth derivative where the data report's order or the fit
+   says so.
 4. Refit the agreed support with `refine_candidate` on each count (the
    `run_id` of a search on that derived input whose returned law contains
    every term of the support, or `lowpass_modes` and
@@ -429,14 +431,15 @@ counting a setting as recovering when every coefficient is within 5 %:
   modes recovered 3 of 3 seeds with or without the time window (8 modes
   with window 7 or 11: 0.04 to 0.5 %); 4 modes smeared the shock (9.4 %);
   16 modes recovered only with the window; 24 and more left 13 to 76 %. sga
-  at kd defaults on the 8-mode copy returned the right support on 3 of 3
-  seeds with coefficients within 0.5 %, in 52 to 132 s; pysindy at its
-  default threshold dropped a true term with a small coefficient, so keep
-  its threshold at 0.01 or lower on a smoothed copy.
+  (population 20) on the 8-mode copy: right support on 3 of 3 seeds,
+  coefficients within 0.5 %, 50 generations in 52 to 132 s; pysindy at an
+  absolute threshold of 0.1 dropped a true term with a small coefficient, so
+  keep an absolute threshold at 0.01 or lower on a smoothed copy.
 - A third-order law whose third-derivative term has a small coefficient: 7
-  or 8 modes with window 7 or 11 recovered 2 of 3 seeds (coefficients
-  about 1 to 10 % off, the third seed 11 to 19 %); the first-order term was
-  within 1 % at 8 modes on every seed, and no setting recovered all three.
+  modes with window 11 and 8 modes with window 7 recovered 2 of 3 seeds, 7
+  with 7 and 8 with 11 one (coefficients 0.5 to 10 % off, the third seed 11
+  to 19 %); the first-order term was within 1 % at 8 modes on every seed,
+  and no setting recovered all three.
 - A fourth-order law on the 511-point periodic axis (one dataset): 11 or 12
   modes with window 11 gave 3.7 to 4.0 %; 9 modes 24 %, 16 modes 39 %;
   window 21 was worse than 11 at every count (a chaotic field with a time
@@ -445,7 +448,7 @@ counting a setting as recovering when every coefficient is within 5 %:
   failed on each (9.4 %, 250 %, collinear, 67 %); `modes_at_knee` picked 6,
   7, 2 and 9: right for the second-order law, borderline for the
   third-order one, one count short for the fourth-order one. The true-term
-  library's condition number fell from 380, 5e3 and 7e4 on the raw fields
+  library's condition number fell from 380, 9e3 and 7e4 on the raw fields
   to 12, 28 and 10 on the working copies.
 - The time window never hurt a working count, lowered the refit `nmse` 4 to
   10 times on the second-order law, and brought the third- and fourth-order
@@ -527,13 +530,13 @@ pretraining epochs, on one card:
   3 % when the law it was fitted to had a coefficient 18 % off.
 - On the network field fitted to the data alone, the least-squares refit of
   the true terms (finite differences) was within 2 to 4 % for the
-  second-order law at 1 to 25 % noise; `sga` at kd defaults returned the
+  second-order law at 1 to 25 % noise; `sga` (population 20) returned the
   right support at 1, 5 and 10 % (2 to 3 % off) and an extra term at 25 %;
   on the field fitted with a wrong extra term it returned the right support
-  at 5, 10 and 25 %. `pysindy` at its default threshold dropped the
-  small-coefficient term on every field. Neither library at kd defaults can
-  spell a third derivative, so the third-order law was found as its
-  first-order term alone.
+  at 5, 10 and 25 %. `pysindy` at an absolute threshold of 0.1 dropped the
+  small-coefficient term on every field. Neither search had a third
+  derivative in its library (the default `pysindy` terms on a grid now include
+  it), so the third-order law was found as its first-order term alone.
 
 ## Measurement frames
 
@@ -605,7 +608,12 @@ A raw product keeps its own label in the result. Windows have
 to fit inside the grid, so a short
 axis leaves few of them; `diagnostics.weak` reports the windows, the rank
 and the column count. Without `half_widths`, the widths follow each axis's
-spectral corner, and a smaller `spectrum_tau` gives wider windows.
+spectral corner, and a smaller `spectrum_tau` gives wider windows. On clean or
+nearly clean data these widths are too narrow in space (5 to 7 points on kd's
+bundled fields) and the coefficients can be wrong: on KdV one comes out at a
+fifth of its true value. Pass
+`weak={{"bump_degree": 6, "half_widths": {{"x": 16, "t": 16}}}}` there, with this
+input's axis names and at least 16 points in space.
 `noise_correction: "gaussian"` removes the bias noise puts into the power
 terms, assuming additive, zero-mean Gaussian noise of one standard deviation
 everywhere (`noise_sigma`, or kd's estimate from second differences when

@@ -47,8 +47,8 @@ follow its progress and inspect the result in one workspace.
 
 Click the image for a step-by-step first search: start KD, load Burgers from
 the catalog, enter the search parameters, watch the progress and open the result.
-The 81-second MP4 shows the actual mouse clicks, typed values and page
-transitions, with accelerated playback and shortened waits.
+The 81-second MP4, recorded with KD 0.10.0, shows the actual mouse clicks,
+typed values and page transitions, with accelerated playback and shortened waits.
 [Open the recorded walkthrough (MP4)](https://github.com/Scientific-Artificial-Intelligence-Lab/kd/blob/trunk/docs/images/ui-walkthrough.mp4),
 [open the KD Studio preview](https://scientific-artificial-intelligence-lab.github.io/kd/demo/),
 or [follow the written steps](https://scientific-artificial-intelligence-lab.github.io/kd/guide/web-interface/).
@@ -58,7 +58,7 @@ or [follow the written steps](https://scientific-artificial-intelligence-lab.git
 In an activated Python 3.11+ environment on Linux, WSL or Windows:
 
 ```bash
-uv pip install "sail-kd[ui]==0.10.0" "matplotlib==3.10.8" --torch-backend=auto
+uv pip install "sail-kd[ui]==0.11.0" --torch-backend=auto
 kd-ui --workspace ./kd-ui-workspace
 ```
 
@@ -66,15 +66,14 @@ Open the URL printed in the terminal to load data, configure searches, inspect
 results and compare runs. Uploads and run history are stored in the workspace;
 restart with the same workspace path to reopen them. The
 [installation guide](https://scientific-artificial-intelligence-lab.github.io/kd/start/installation/)
-covers environment setup and pip installation. The Matplotlib pin keeps
-HTML reports working with KD 0.10.0. With [uv](https://docs.astral.sh/uv/),
+covers environment setup and pip installation. With [uv](https://docs.astral.sh/uv/),
 `--torch-backend=auto` selects a PyTorch build for the available hardware.
 
 | Step | What you do |
 |------|-------------|
 | **Data** | Choose a bundled dataset or load a file, map its arrays and inspect the field. |
-| **Search** | Select an algorithm, set its parameters and seeds, and follow the best expression and score history. |
-| **Result** | Read the equation and coefficients; inspect residuals, term ablation and forward predictions. |
+| **Search** | Choose derivatives, discovery methods and the coefficient fit, set parameters and seeds, and follow the best expression and score history. |
+| **Result** | Read the equation and coefficients; inspect residuals, the forward error, the drop-one-term test and the subdomain test. |
 | **Compare** | Remeasure runs on the same data, compare their equations and keep their configurations and reports. |
 
 Python scripts use the same algorithms through `kd.Model`. The experimental
@@ -99,17 +98,16 @@ Discover Burgers' equation from the bundled 256 × 201 field:
 import kd
 
 dataset = kd.load_burgers()
-model = kd.Model(algorithm="sga", generations=5, seed=0)
+model = kd.Model(algorithm="sga", seed=0)
 model.fit(dataset)
 
-print(model.result_.equation)  # u_t = -u*u_x + 0.1002*u_xx
+print(model.result_.equation)  # u_t = 0.1*u_xx - 0.5*(u**2)_x
 ```
 
-The five-generation search recovers
+The search runs at its default settings and takes one to two minutes on a laptop CPU.
+It recovers the Burgers equation: `0.5*(u**2)_x` is `u*u_x`, so the printed law is
 
-$$u_t = -u\,u_x + 0.1002\,u_{xx}$$
-
-against the benchmark equation $u_t = -u\,u_x + 0.1\,u_{xx}$.
+$$u_t = -u\,u_x + 0.1\,u_{xx}$$
 
 <div align="center">
 <img src="https://raw.githubusercontent.com/Scientific-Artificial-Intelligence-Lab/kd/trunk/docs/images/burgers-discovery.gif" width="820" alt="Burgers discovery: a moving time marker on the true field and the true profile compared with the predicted profile from the discovered PDE's forward solution">
@@ -163,13 +161,63 @@ can be passed as `Model` keywords;
 [the API reference](https://scientific-artificial-intelligence-lab.github.io/kd/api/config/)
 documents their types, defaults and programmatic configuration schemas.
 
+## First choice, checks and noise
+
+SGA-PDE, DISCOVER and PySINDy are the first choice for data on a grid. On clean data,
+two of them that find the same equation confirm each other, and
+`model.report("out/burgers")` compares the integrated equation with the data. When they
+disagree, try another `seed`, more `generations` or a third algorithm.
+
+| Algorithm | Typical time of one default fit, bundled data with one spatial axis |
+|-----------|--------------------------------------------------------------------|
+| SGA-PDE | one to two minutes on a laptop CPU for the Burgers data |
+| DISCOVER | one to two minutes on a laptop CPU for the Burgers data; 15 to 60 minutes with `pinn={}` |
+| EqGPT | 7 to 9 minutes with 4 threads |
+| DLGA-PDE | hours, because it trains a network first; [short setting](https://scientific-artificial-intelligence-lab.github.io/kd/algorithms/dlga/#usage): about a minute. [`examples/data`](https://github.com/Scientific-Artificial-Intelligence-Lab/kd/blob/trunk/examples/data) holds two trained networks for the bundled Burgers data: `kd.Model(algorithm="dlga", surrogate_model="examples/data/burgers_dlga_network.pt")` uses the one for the clean data. `kd.surrogate_field(noisy, kd.models.load_field_model("examples/data/burgers_noise15_network.pt"))` returns the values of the other one, for `noisy = kd.add_noise(kd.load_burgers(), 0.15, seed=2026)`; search them with SGA-PDE |
+| LLM4ED | depends on the language-model endpoint |
+| PySR | 6 to 9 minutes with 4 threads |
+| PySINDy | seconds |
+
+`fit` denoises grid data in which it finds noise. From about 1.5 % noise on it also says that
+the equation can be wrong. The next step is then a second search that takes its derivatives from
+a neural network fitted to the data, and `kd.forward_error` compares the two equations:
+
+```python
+# DISCOVER's network mode, 15 to 60 minutes:
+second = kd.Model(algorithm="discover", pinn={}, seed=0).fit(dataset)
+
+# Or a search of the values of a trained network: about 10 minutes with 4 CPU threads,
+# about 20 seconds on an A100 with device="cuda":
+from dataclasses import replace
+recipe = replace(kd.models.DLGA_NN_1, max_epochs=5000)
+smooth = kd.network_smooth(dataset, recipe=recipe, seed=0)
+second = kd.Model(algorithm="sga", seed=0).fit(smooth.dataset)
+```
+
+[Noisy data](https://scientific-artificial-intelligence-lab.github.io/kd/data/noise/)
+gives the complete steps, which also fit the coefficients to the noisy data themselves
+(`kd.refit_terms(..., method="weak")`). The table counts the right equations; "Default" and
+"With refit" give DISCOVER, SGA-PDE and PySINDy, each of 10 fits, and "All steps" the example
+on that page with SGA-PDE and with PySINDy, each of 10. The refit does not take every term: 28
+of the 80 SGA-PDE equations behind "All steps" kept the coefficients of their fit.
+
+| Data | Default, 1 % noise | Default, 5 % | Default, 10 % | With refit, 5 % | With refit, 10 % | DISCOVER, `pinn={}`, 1, 5 and 10 % | All steps, 5 and 10 % |
+|---|---|---|---|---|---|---|---|
+| Burgers | 8, 10, 10 | 0, 0, 0 | 0, 0, 0 | 8, 0, 8 | 6, 0, 6 | 9 of 9 | 10, 10 |
+| KdV | 10, 9, 10 | 0, 0, 0 | 0, 0, 0 | 6, 8, 10 | 4, 2, 10 | 0 of 3 (1 and 5 %) | 10, 10 |
+| Chafee-Infante | 10, 10, 10 | 3, 3, 3 | 0, 0, 0 | 9, 9, 10 | 6, 8, 10 | 9 of 9 | 7, 10 |
+| Allen-Cahn | 10, 10, 10 | 10, 9, 10 | 9, 10, 10 | 10, 9, 10 | 9, 10, 10 | 0 of 9 | 9, 10 |
+
+AI assistants find the same guide in
+[llms.txt](https://scientific-artificial-intelligence-lab.github.io/kd/llms.txt) and in
+`help(kd)`.
+
 ## Tabular data
 
 `Model.fit` also accepts a `TabularDataset`: a plain feature table, searched for
 `y = f(X)` with no fields, no derivatives and no term library to supply. The
 example below uses the bundled TLC-CC measurements, 74 chromatography conditions.
-The search takes about 17 minutes with `OMP_NUM_THREADS=1` and about 30 minutes
-with PyTorch's default thread count on a 24-core CPU. At seed 0 its front contains
+The search takes about 9 minutes on a laptop processor. At seed 0 its front contains
 the published form r/(a*R_F + b), with a and b close to the published 0.147 and
 0.0114.
 
@@ -208,16 +256,16 @@ trajectories = kd.load(
     fields={"x": "position", "v": "velocity"},
     trajectory_id="run",
 )
-table = kd.trajectories_to_tabular(trajectories, "x", trim=2)
-model = kd.Model("sga", generations=100, seed=0).fit(table)
+table = kd.trajectories_to_tabular(trajectories, "v", trim=2)
+model = kd.Model("sga", seed=0).fit(table)
 ```
 
 `kd.trajectories_to_tabular` differentiates each trajectory in time and returns
 a feature table with every state as an input and the derivative of one state,
-here `dx_dt`, as the target; `trim=2` drops two samples at each end of every
+here `dv_dt`, as the target; `trim=2` drops two samples at each end of every
 trajectory. The fit gives the law of that one state. Integrating the system
 forward needs one law per state, so the projection and the fit are repeated for
-`v`.
+`x`.
 
 ## Examples and datasets
 
@@ -226,7 +274,7 @@ forward needs one law per state, so the projection and the fit are repeated for
 <td width="50%">
 <a href="https://scientific-artificial-intelligence-lab.github.io/kd/examples/wave_breaking/"><img src="https://raw.githubusercontent.com/Scientific-Artificial-Intelligence-Lab/kd/trunk/docs/images/card-wave-breaking.png" alt="Wave-tank measurements and the published EqGPT equation"></a>
 <b><a href="https://scientific-artificial-intelligence-lab.github.io/kd/examples/wave_breaking/">Breaking waves</a></b><br>
-<sub>Reproduce the published EqGPT equation on 12 wave-tank experiments.</sub>
+<sub>Reproduce the structure of the published EqGPT equation on 12 wave-tank experiments; KD fits the coefficients.</sub>
 </td>
 <td width="50%">
 <a href="https://scientific-artificial-intelligence-lab.github.io/kd/examples/two_engines/"><img src="https://raw.githubusercontent.com/Scientific-Artificial-Intelligence-Lab/kd/trunk/docs/images/card-two-engines.png" alt="DISCOVER and PySR Pareto fronts for chromatography measurements"></a>
@@ -236,9 +284,10 @@ forward needs one law per state, so the projection and the fit are repeated for
 </tr>
 </table>
 
-For a longer PDE search, the
+The
 [KdV walkthrough](https://scientific-artificial-intelligence-lab.github.io/kd/examples/kdv_walkthrough/)
-follows 200 generations of SGA-PDE and explains the discovered terms and report.
+follows an SGA-PDE search on the KdV field and explains the discovered terms and
+the report.
 
 The simulated datasets come from this lab's PDE-discovery papers, including
 SGA-PDE, EqGPT and LLM4ED. The catalog runs from Burgers and KdV to 2D Burgers,

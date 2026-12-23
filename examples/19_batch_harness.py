@@ -21,8 +21,8 @@ with ``status="raised"`` and the remaining entries still run. A failure to
 PERSIST evidence does abort, because a batch that cannot record what it did
 is not worth continuing.
 
-This example varies the seed only, which is the cheapest useful question
-(is the result reproducible?). Widening the matrix is a plan edit, not a
+This example varies the seed only, which asks whether the result depends on
+the random start of the search. Widening the matrix is a plan edit, not a
 code change - see the comment at the bottom.
 
 Run: python examples/19_batch_harness.py
@@ -32,7 +32,6 @@ import shutil
 from pathlib import Path
 
 import kd
-from kd.core.expr import to_sympy
 from kd.harness import (
     EvidenceStore,
     ExperimentPlan,
@@ -54,7 +53,7 @@ shutil.rmtree(OUT, ignore_errors=True)
 dataset = kd.generate_burgers_data(nx=64, nt=32, nu=0.1, seed=0)
 print(f"Ground truth: {dataset.ground_truth}")
 
-# 2. The plan: the same engine and budget at three seeds.
+# 2. The plan: the same engine at three seeds, with its default settings.
 # ``model_kwargs`` carries only facade knobs the harness does not own.
 # ``algorithm`` / ``seed`` / ``verbose`` / ``config`` and friends are
 # reserved - the harness sets them from the entry itself and rejects a
@@ -66,7 +65,7 @@ plan = ExperimentPlan(
             instrument="sga",
             dataset_ref="burgers",
             seed=seed,
-            model_kwargs={"generations": 6, "population": 12},
+            model_kwargs={},
         )
         for seed in (0, 1, 2)
     ),
@@ -102,7 +101,7 @@ for dataset_consensus in report.datasets:
     print(f"dataset {dataset_consensus.dataset_ref}:")
     for cls in dataset_consensus.classes:
         members = ", ".join(f"{m.instrument}/seed{m.seed}" for m in cls.members)
-        terms = ", ".join(str(to_sympy(term)) for term in cls.terms)
+        terms = ", ".join(cls.terms)
         print(f" class {cls.structure_key[:10]} {{{terms}}}")
         print(f" members: {members}")
     for adjacency in dataset_consensus.adjacency:
@@ -126,23 +125,13 @@ markdown.write_text(render_consensus_markdown(report), encoding="utf-8")
 artifact = write_consensus_artifact(report, path=OUT / "consensus.json")
 print(f"\nWrote {markdown} and {artifact.name}")
 
-# 7. Reading the result. Classes group runs by CANONICAL TERM SET, so two
-# runs share a class when they selected the same terms - not merely when
-# their printed equations look alike. The converse also holds and is worth
-# seeing: on this dataset seeds 0 and 1 land in one class, while seed 2
-# typically lands in its own with terms like diff_x(n2(u)) and
-# diff2_x(sub(u, x)). That is the SAME law in different notation -
-# d/dx(u^2) = 2*u*u_x and d2/dx2(u - x) = u_xx - so the split is a
-# notation difference, not a disagreement about physics. The platform
-# executor agrees with that reading: fitting either spelling against the
-# same data recovers the same law, so the equality is checkable rather
-# than only asserted here. (The two columns are not bit-identical: a
-# coordinate leaf under diff_x forces the non-periodic stencil, which
-# costs accuracy on the two boundary rows per side.) The adjacency line
-# compares the term sets literally, with the shared u_t left out, so it
-# reports these two classes as disjoint: it cannot see that two spellings
-# are the same column. Fit both term sets with kd.evaluate_terms before
-# concluding that an engine is unstable.
+# 7. Reading the result. Classes group runs by their CANONICAL TERM SET, not
+# by their printed equation. One law can be written in several ways that
+# this comparison keeps apart: u_xx is diff2_x(u), diff_x(u_x) or
+# diff_x(diff_x(u)), and u*u_x is half of diff_x(n2(u)). The terms printed
+# above show which spelling each class uses. A split of this kind is a
+# difference of notation; fitting both term sets on the same data with
+# kd.evaluate_terms returns the same law for both.
 print(
     "\nA class split can be a notation difference rather than a real "
     "disagreement.\nFit both term sets with kd.evaluate_terms before drawing "

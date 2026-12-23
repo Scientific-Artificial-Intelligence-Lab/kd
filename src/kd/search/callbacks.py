@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections.abc import Mapping
 from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
@@ -390,6 +391,7 @@ class CheckpointCallback:
         self._lineage = lineage
         self._task = task
         self._dataset_fingerprint = dataset_fingerprint
+        self._denoising: Mapping[str, Any] | None = None
 
 
 
@@ -401,6 +403,15 @@ class CheckpointCallback:
     @property
     def should_stop(self) -> bool:
         return False
+
+    def bind_search_input(
+        self,
+        *,
+        dataset_fingerprint: str | None,
+        denoising: Mapping[str, Any] | None,
+    ) -> None:
+        self._dataset_fingerprint = dataset_fingerprint
+        self._denoising = denoising
 
     def on_experiment_start(self, algorithm: Any) -> None:
         self._manifest = CheckpointManifestWriter.create(
@@ -430,6 +441,7 @@ class CheckpointCallback:
                     iteration,
                     algorithm,
                     dataset_fingerprint=self._dataset_fingerprint,
+                    denoising=self._denoising,
                 )
                 if self._task is None
                 else build_checkpoint_payload(
@@ -437,6 +449,7 @@ class CheckpointCallback:
                     algorithm,
                     task=self._task,
                     dataset_fingerprint=self._dataset_fingerprint,
+                    denoising=self._denoising,
                 )
             )
             atomic_torch_save(payload, self._directory / filename)
@@ -460,7 +473,10 @@ class CheckpointCallback:
         iteration = max(self._last_iteration, 0)
         payload = (
             build_checkpoint_payload(
-                iteration, algorithm, dataset_fingerprint=self._dataset_fingerprint
+                iteration,
+                algorithm,
+                dataset_fingerprint=self._dataset_fingerprint,
+                denoising=self._denoising,
             )
             if self._task is None
             else build_checkpoint_payload(
@@ -468,6 +484,7 @@ class CheckpointCallback:
                 algorithm,
                 task=self._task,
                 dataset_fingerprint=self._dataset_fingerprint,
+                denoising=self._denoising,
             )
         )
         atomic_torch_save(payload, self._directory / _CHECKPOINT_FINAL)

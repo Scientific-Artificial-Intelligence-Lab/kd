@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import kd
-from kdagent.data_source import InputIntegrityError
+from kdagent.data_source import InputIntegrityError, search_facade_params
 from kdagent.experience import CALLER_ERROR_TYPES
 from kdagent.surrogates import SurrogateEntry
 
@@ -937,25 +937,24 @@ def _continuation_binding(
         for key in ("source_config_hash", "source_final_status", "source_iteration")
     )
     errors: list[str] = []
-    for key, value in (
-        ("source_run_id", entry.parent_run_id),
-        ("reseed", entry.reseed),
-    ):
-        with _row_refusal(errors):
-            if lineage[key] != value:
-                raise IntegrityError(
-                    f"continuation manifest/ledger identity mismatch: {key}"
-                )
-    if not attempted:
-        with _row_refusal(errors):
-            parent = SegmentLedger(workspace).entry(entry.parent_run_id)
-            parent_manifest = strict_json(
-                _read(workspace / parent.run_dir / "manifest.json", dependencies)
+    with _row_refusal(errors):
+
+
+
+        if lineage["source_run_id"] is None:
+            raise ValueError(
+                "continuation source is not identified: kd found no run manifest "
+                "beside the checkpoint's directory"
             )
-            if lineage["source_config_hash"] != parent_manifest["config_hash"]:
-                raise IntegrityError(
-                    "continuation manifest/ledger identity mismatch: source_config_hash"
-                )
+        if lineage["source_run_id"] != entry.parent_run_id:
+            raise IntegrityError(
+                "continuation manifest/ledger identity mismatch: source_run_id"
+            )
+    with _row_refusal(errors):
+        if lineage["reseed"] != entry.reseed:
+            raise IntegrityError(
+                "continuation manifest/ledger identity mismatch: reseed"
+            )
     with _row_refusal(errors):
         if entry.resume_from is None:
             raise ValueError("continuation requires manifest and ledger lineage")
@@ -982,6 +981,31 @@ def _continuation_binding(
                 raise IntegrityError(
                     "continuation manifest/ledger identity mismatch: resume_from"
                 )
+    if not attempted:
+
+
+
+
+        with _row_refusal(errors):
+            source = SegmentLedger(workspace).entry(entry.parent_run_id)
+            checkpoints = strict_json(
+                _read(
+                    workspace / source.run_dir / "checkpoints/manifest.json",
+                    dependencies,
+                )
+            )["entries"]
+            filename = PurePosixPath(lineage["resume_from"]).name
+            listed = [item for item in checkpoints if item["filename"] == filename]
+            if not listed:
+                raise IntegrityError(
+                    "continuation checkpoint is absent from the source run's "
+                    f"checkpoint manifest: {filename}"
+                )
+            for key in ("config_hash", "iteration"):
+                if lineage[f"source_{key}"] != listed[0][key]:
+                    raise IntegrityError(
+                        f"continuation manifest/ledger identity mismatch: source_{key}"
+                    )
     if errors:
         raise ValueError("; ".join(errors))
 
@@ -1132,6 +1156,7 @@ def _launch_config(
     sketch: Any,
     defaults_applied: dict[str, Any] | None = None,
     *,
+    report: dict[str, Any],
     seed: int,
     produced_under: str,
     filled: dict[str, Any],
@@ -1156,10 +1181,30 @@ def _launch_config(
             effective.pop(param["name"], None)
     if effective.get("terms") is not None:
         effective["terms"] = [kd.lower_term(term) for term in effective["terms"]]
+    mode_name = kd.execution_mode_for_request(
+        schema["algorithm"],
+        kd.DataTopology(report["topology"]),
+        requested,
+        lhs_order=report["lhs_order"],
+    )
+    mode = next(mode for mode in schema["modes"] if mode["name"] == mode_name)
+    overrides = mode["default_overrides"]
+    if mode["overrides_as_group"] and overrides.keys() & effective.keys():
+        overrides = {}
+    fields = [
+        {**field, "default": overrides[field["name"]], "required": False}
+        if field["name"] in overrides
+        else field
+        for field in schema["fields"]
+    ]
     effective["sketch"] = deepcopy(sketch)
     effective["seed"] = seed
     return _declared_fill(
-        schema, effective, produced_under=produced_under, filled=filled, launch=True
+        {"fields": fields},
+        effective,
+        produced_under=produced_under,
+        filled=filled,
+        launch=True,
     )
 
 
@@ -1198,6 +1243,7 @@ def _recipe(
             entry.params or {},
             entry.sketch,
             row["defaults_applied"],
+            report=row["search_report"],
             seed=entry.seed,
             produced_under=produced_under,
             filled=filled,
@@ -1207,7 +1253,7 @@ def _recipe(
         {
             "fields": [
                 {**param, "required": False, "object_fields": None}
-                for param in schema["facade_params"]
+                for param in search_facade_params(schema)
                 if param["config_field"] is None
             ]
         },

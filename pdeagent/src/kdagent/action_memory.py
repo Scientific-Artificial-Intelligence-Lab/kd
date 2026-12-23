@@ -11,6 +11,7 @@ from typing import Any
 import kd
 from kd.search import mode_inputs
 from kdagent import action_effects, action_experience, criteria
+from kdagent.data_source import search_facade_params
 from kdagent.lineage import SegmentEntry, SegmentLedger
 from kdagent.resume import eligible_iterations
 
@@ -125,7 +126,7 @@ def _facade_controls(
     facade: Mapping[str, Any],
 ) -> dict[str, Any]:
     controls = {}
-    for param in schema["facade_params"]:
+    for param in search_facade_params(schema):
         if param["config_field"] is not None:
             continue
         name = param["name"]

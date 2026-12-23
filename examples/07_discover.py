@@ -8,9 +8,10 @@ API as SGA and DLGA.
 
 Burgers: u_t + u * u_x - 0.1 * u_xx = 0 (i.e., u_t = -u * u_x + 0.1 * u_xx)
 
-DISCOVER converges more slowly than SGA on short runs; for a serious
-attempt at recovering Burgers, bump ``generations`` to 200+ (the value
-below is enough to see the search work but not enough to converge).
+The search runs on the default parameters: 100 generations, each sampling
+and scoring 500 candidate expressions. It returns
+
+    u_t = -0.9865*u*u_x + 0.09953*u_xx
 
 Run: python examples/07_discover.py
 """
@@ -28,11 +29,7 @@ print(f"Ground truth: {dataset.ground_truth}")
 # field (``library``, ``batch_size``, ``entropy_weight``, ...) is a
 # ``kd.Model`` keyword, or pass a complete ``kd.DiscoverConfig`` via
 # ``config=``.
-model = kd.Model(
-    algorithm="discover",
-    generations=20,
-    seed=0,
-)
+model = kd.Model(algorithm="discover", seed=0)
 
 # 3. Fit. Progress prints to stdout because verbose=True (default).
 model.fit(dataset)

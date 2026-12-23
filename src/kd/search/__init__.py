@@ -148,9 +148,9 @@ with registering_builtins():
     register_algorithm("sga", SGAPlugin)
     register_algorithm("dlga", DLGAPlugin)
     register_algorithm("discover", DISCOVERPlugin)
-    register_algorithm("pysr", PySRPlugin)
     register_algorithm("eqgpt", EqGPTPlugin)
     register_algorithm("llm4ed", Llm4edPlugin)
+    register_algorithm("pysr", PySRPlugin)
     register_algorithm("pysindy", PySINDyPlugin)
 
 __all__ = [

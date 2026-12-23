@@ -170,6 +170,13 @@ class PDEDataset:
         source: Provenance recorded by ``kd.load`` for a file-loaded dataset
             (path, sha256, container, layout, hints, sample selection);
             ``None`` otherwise. Not hashed into the fingerprint.
+        smoothed_by: Name of the kd smoother that made the field values, set by
+            ``savgol_smooth``, ``lowpass_smooth``, ``network_smooth`` and
+            ``denoise``; ``None`` for data as given. ``denoise`` and the
+            automatic denoising of ``Model.fit`` leave such a dataset alone.
+            New field values (``with_field``, ``add_noise``) clear it. Not
+            hashed into the fingerprint, and lost when a dataset is rebuilt
+            from arrays or a file.
 
     Example:
         >>> dataset = PDEDataset(
@@ -205,6 +212,10 @@ class PDEDataset:
 
 
     source: DatasetSource | None = None
+
+
+
+    smoothed_by: str | None = None
 
     def __post_init__(self) -> None:
         """Validate dataset consistency."""
@@ -544,7 +555,7 @@ class PDEDataset:
                 f"{tuple(tensor.shape)}, expected {tuple(current.shape)}"
             )
         fields[name] = replace(fields[name], values=tensor.to(device=current.device))
-        return replace(self, fields=fields)
+        return replace(self, fields=fields, smoothed_by=None)
 
     def window(
         self, axis: str, *, start: float | None = None, stop: float | None = None

@@ -11,6 +11,458 @@ also published on PyPI and as a GitHub Release carrying longer notes.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
+The default settings of SGA, DISCOVER and PySINDy now recover the common equations of
+the bundled clean data, and `Model.fit` removes noise it finds in grid data before the
+search. Runs take longer: on the data of the table below, a default search needs a median
+of 38 s of CPU time with SGA (15 s in 0.10.0) and 45 s with DISCOVER (3 s), measured with
+one thread on a server, and one to a few minutes on a busy laptop. Several defaults
+changed, so a script that relied on an old value and a checkpoint of 0.10.0 both need that
+value passed explicitly (see the **Breaking** entries).
+
+Runs, of 20 (seeds 40 to 59), whose printed equation has exactly the terms of the true
+equation with every coefficient within 10 %, on clean data with default parameters (and
+`target_lhs_order=2` for the wave and Klein-Gordon equations, which are second order in time):
+
+| Data | SGA 0.10.0 | SGA now | DISCOVER 0.10.0 | DISCOVER now |
+|---|---|---|---|---|
+| Burgers | 13 | 20 | 0 | 20 |
+| KdV | 10 | 20 | 0 | 20 |
+| Chafee-Infante | 16 | 20 | 0 | 20 |
+| Allen-Cahn | 17 | 20 | 0 | 20 |
+| Klein-Gordon | 17 | 20 | 18 | 20 |
+| PDE-divide | 9 | 17 | 0 | 20 |
+| Wave | 11 | 5 | 13 | 20 |
+| Convection-diffusion | 7 | 3 | 19 | 17 |
+
+PySINDy, which has no random seed, now also recovers KdV, Chafee-Infante, Allen-Cahn and
+the wave equation; it recovered Burgers, Klein-Gordon and convection-diffusion before.
+
+Default SGA and DISCOVER searches do not recover 2-D Burgers or PDE-compound (0 of 20 runs
+each). PySINDy recovers 2-D Burgers.
+
+Known costs:
+
+- SGA prints a high power with a tiny coefficient, such as `5.5e-6*u_x**12`, in more
+  answers on convection-diffusion and on the wave equation than 0.10.0 did, which left some
+  of the fitted ones out of the text. Without the terms below a thousandth of the largest
+  coefficient, 16 of 20 answers are the true equation on each of the two.
+- At 5 and 10 % noise the default searches recover Allen-Cahn (9 or 10 of 10 noise seeds
+  with SGA, DISCOVER and PySINDy) but not Burgers or KdV, and Chafee-Infante in 3 of 10
+  at 5 % and in none at 10 %. At 1 % they recover the four equations in 8 to 10 of 10.
+  0.10.0 recovered none of them at any of the three levels. The steps on the documentation
+  page "Noisy data" (a refit in weak form and a second candidate from a neural network)
+  return the four equations at 5 and 10 % in 36 of 40 cases with SGA as the search and in
+  40 of 40 with PySINDy.
+
+### Added
+
+- `kd.denoise(dataset)` removes the noise from a copy of a grid dataset. It returns a
+  `kd.Denoising`: `dataset` is the copy, or the input itself when no noise is found, and
+  `fields` holds a `kd.FieldDenoising` with the noise level and the strength for each
+  noisy field. The strength per axis comes from generalized cross-validation; there is no
+  parameter to set.
+  `kd.denoise(dataset, recorded=...)` rebuilds the copy that a run record describes.
+- `kd.Model(denoise=...)`, `model.denoising_`, `kd.NoisyDataWarning`,
+  `PDEDataset.smoothed_by` and the `denoise` entry of a run's configuration (see
+  **Changed**).
+- `build_consensus` verifies laws found on a denoised copy on that copy, and the
+  report says so (`DatasetConsensus.denoising`, `other_input_entries`).
+- `DiscoverConfig.drop_negligible_terms`, also a keyword of `kd.Model` (see **Changed**).
+- DISCOVER's vocabulary accepts `diff3_y`, the third derivative along `y`.
+- `kd.instrument_schemas()` publishes `denoise_input` and `overrides_as_group` for each
+  mode. When `overrides_as_group` is true, the mode's `default_overrides` apply only to a
+  call that passes none of their keys; when it is false, each applies whenever its own key
+  is omitted. `default_overrides` can now hold `generations`.
+- `kd.block_dispersion` accepts `method="weak"` with an optional
+  `WeakFormOptions`: each block along the split axis is refitted by the weak
+  form on its own data. The default stays finite differences and least squares.
+- `kd.ForwardError.predicted` holds the integrated field when the forward solve
+  succeeded.
+- `kd.printed_terms` returns the terms an equation shows as pairs of a kd expression and its
+  coefficient: like terms are added, and a sign or factor belongs to the coefficient. The
+  expressions can be evaluated and refitted. With `dataset=`, the terms are returned as fitted
+  where adding like terms changes the law on these data by more than 5 % of its largest term,
+  which happens for `u_x_x` and `u_xx` on noisy data.
+- `kd.viz.PlotInfo.has_data` says whether a run recorded anything for a plot, and
+  `kd.viz.build_integration_result` takes an optional `deadline`.
+- `kd.format_pde` and `kd.to_sympy` accept `as_computed=True`, which reads a term as KD
+  computes it, and `coordinates`, the axes of the data. `format_pde(..., merge_orders=False)`
+  keeps the spellings of one derivative apart. The defaults keep the previous output.
+- `kd-ui`: Search is a workflow of three stages. Derivatives (finite differences,
+  low-pass and finite differences, network surrogate and autograd), discovery
+  methods and coefficients are chosen separately, and each combination and seed
+  is a job. Coefficients are those of the search (the default) or refitted by the
+  weak form on the data as loaded; an equation outside the weak form's class keeps
+  its coefficients and shows KD's reason.
+- `kd-ui`: a queue table with the forward error of each run and a preview of the
+  time derivative (observed, smoothed and, for a dataset with added noise, the
+  reference) on the Search page; the observed field, the integrated field and
+  their difference on the result page; a choice of the axis of the subdomain
+  test; noise added to a catalog dataset on the Data page; names for folders of
+  outside runs, shown in the history and in comparisons.
+- `kd-ui`: Prepare offers **Automatic** (the default) and **None** beside the
+  other smoothings, shows the denoised copy in its preview, and results and
+  comparisons say which runs searched one. A comparison with such a run measures
+  every equation on the denoised copy.
+- The public repository has a README for the agent (`pdeagent/README.md`): how to run
+  `kd-agent`, the format of graded searches and how to build an experience library from them.
+- A DISCOVER notebook, `examples/notebooks/discover_walkthrough.ipynb`, finds the Burgers and KdV
+  equations with default settings. The five notebook pages of the documentation link to their
+  files.
+- `examples/gallery/` has three more scripts: `pde_divide.py` (DISCOVER), `klein_gordon.py`
+  (SGA, second order in time) and `burgers_2d.py` (PySINDy, two space dimensions).
+
+### Changed
+
+- **Breaking**: `Model.fit` searches a denoised copy when it finds noise in a grid
+  dataset and the mode takes finite differences (SGA, DISCOVER mode 1, PySINDy,
+  PySR, LLM4ED, EqGPT single-wave). It issues a `NoisyDataWarning`, records method
+  and strength in the run's configuration, and its scores, metrics and figures
+  refer to the copy. Pass `denoise=False` for the earlier behavior. Results on
+  data without noise are unchanged, and so are fits with `derivatives="fd2"` or
+  `"autograd"`, fits with `savgol_window`, modes that train a field network,
+  scattered data and tables. Data stored with five or fewer significant digits can
+  count as noisy. From a noise level of about 1.5 % on, the warning also names a
+  second search to compare the equation with, and the last line of the printed
+  output repeats that the data are noisy.
+- **Breaking**: DISCOVER's defaults on a grid are the settings the upstream reference
+  configurations share across equations. To get the earlier search, pass the values of the
+  first column:
+
+  | Parameter | 0.10.0 | Now |
+  |---|---|---|
+  | `generations` | 50 | 100 |
+  | `batch_size` | 16 | 500 |
+  | `epsilon` | 0.1 | 0.02 |
+  | `learning_rate` | 0.001 | 0.0025 |
+  | `entropy_weight` | 0.005 | 0.03 |
+  | `entropy_gamma` | 1.0 | 0.7 |
+  | `num_units` | 16 | 32 |
+  | `attention` | `False` | `True` |
+  | `initializer` | `"xavier"` | `"zeros"` |
+  | `max_length` | 15 | 64 |
+  | `soft_length_loc` | `None` | 10.0 |
+  | `library.operators` | `add, mul, sub, div, sin, cos, diff_x, diff2_x` | `add, mul, div, diff_x, diff2_x, diff3_x, n2, n3` |
+  | `library.coord_vars` | `x, t` | `x` |
+
+  A grid with a `y` axis adds `y` and its three derivatives. An equation with `sin`, `cos` or
+  an explicit `t` needs a `library` that names them, which can be set from Python only:
+  `dataclasses.replace(kd.DiscoverConfig().library, operators=[...], coord_vars=["x", "t"])`.
+  A process needs up to about 0.75 GB on the bundled 1-D grids (0.45 GB before).
+- **Breaking**: DISCOVER leaves terms that barely contribute to the fit out of its final
+  equation and fits the remaining coefficients again, with the presets too. A term is left
+  out when removing it raises NMSE by less than a fifth of its current value and by less than
+  0.002, measured away from the edges of the grid. The reported NMSE is that of the final
+  equation on all points and can rise by more than these limits. `best_expr_` and the run
+  record keep the answer of the search, and `final_eval` lists a removed term with
+  coefficient 0. A true term that contributes this little is left out as well: in a test
+  with weak terms, 37 correct equations had such a term and 3 of them lost it (`0.01*u` or
+  `0.02*u`, at 1 or 5 % noise). Pass `drop_negligible_terms=False` for the answer of the
+  search as fitted. The step applies to grid data with finite differences, without `pinn`,
+  a sketch or a derivative provider of your own.
+- **Breaking**: DISCOVER's network mode (`pinn=`) has a smaller default network and training
+  budget, and retrains the network within a default search. `PINNConfig` and a `pinn` object
+  that leaves a key out take the new values, also inside a `config=DiscoverConfig(...)`; an
+  omitted `n_iterations` is now 50 with `pinn=` and stays 2000 in a `DiscoverConfig`. To get
+  the earlier settings pass `pinn={"number_layer": 8, "n_hidden": 20, "pretrain_epoch": 200000,
+  "pinn_epoch": 1000, "n_collocation": 50000, "obs_ratio": 1.0}` and `n_iterations=2000`,
+  together with the first column of the table above. `kd.refine_pinn` keeps its defaults. With
+  1, 5 and 10 % noise the new defaults recovered Burgers, Chafee-Infante and
+  convection-diffusion in 27 of 27 fits, in 28 to 59 minutes each on one thread of a
+  busy server; with the earlier ones four fits had no result after 3 h 52 min. On KdV and
+  Allen-Cahn they find the right terms with coefficients up to 32 % off, on clean data too;
+  the default search is the better choice there. The mode does not denoise the data first.
+- **Breaking**: a DISCOVER fit on a table keeps the values and the 50 generations it had,
+  but each omitted parameter now takes the tabular default on its own: `batch_size` passed
+  alone leaves `epsilon` at 0.05 (it was 0.1), and `epsilon` alone leaves `batch_size` at 500
+  (it was 16). A call with `config=DiscoverConfig(...)` takes the values of that object, which
+  are the grid defaults above, on a table too; pass keywords to get the tabular defaults.
+- **Breaking**: a DISCOVER sketch whose hole names an axis in `axes` that no token of the
+  library carries is refused, and the message names the library fields to extend. With the
+  default library this is the case for `t`.
+- **Breaking**: the default `terms` of PySINDy are `u, u_x, u_xx, u_xxx, mul(u, u_x), n3(u)`
+  and those of PySR are `u, u_x, u_xx, u_xxx, mul(u, u_x)`; a grid with a `y` axis adds the
+  derivatives along `y`. Pass `terms=("u", "u_x", "u_xx", "mul(u, u_x)")` for the old set.
+  On a single sine wave (`generate_advection_data` in one dimension) `u_xxx` is proportional
+  to `u_x`, so the new default terms cannot be told apart there.
+- **Breaking**: a PySINDy fit on a grid that passes none of `threshold`, `alpha`,
+  `normalize_columns` and `relative_threshold` uses 0.1, 1e-6, `True` and `True`: a term is
+  kept by its share of the target instead of the size of its coefficient. The four apply
+  together. Passing any one of them, or `config=`, leaves the others at 0.1, 0.05, `False` and
+  `False`, so `threshold=0.1` alone restores the old rule. `relative_threshold=True` alone is
+  refused, because it needs `normalize_columns=True`, and `normalize_columns=True` alone
+  applies the absolute threshold to normalized columns and removes almost nothing. Tabular
+  fits are unchanged.
+- **Breaking**: the default population of SGA on a grid is 40 instead of 20, with finite
+  differences and with a surrogate (`derivatives="autograd"`); a table keeps 20. Pass
+  `population=20` for the old search. A call with `config=SGAConfig(...)` takes the `num` of
+  that object, now 40, on a table too. At 50 generations, seeds 0 to 59 on Burgers, KdV,
+  Chafee-Infante and Allen-Cahn, 40 candidates gave the full equation in 240 of 240 runs and
+  20 in 227, for about twice the CPU time.
+- **Breaking**: SGA counts every nonzero coefficient in its AIC and in the returned equation,
+  as the predecessor does, so its results on a grid change for a given seed. No setting restores the
+  old count. A term written with a very large factor has a coefficient below 1e-14; it used to
+  escape the complexity penalty and to be missing from the returned equation although the fit
+  used it. Table searches are unchanged.
+- **Breaking**: the default finite-difference third derivative is the first derivative of the
+  second derivative, with a fourth-order interior like orders 1 and 2; it was a second-order
+  five-point formula. No setting restores the old formula. `u_xxx`, `diff3_x(u)`,
+  `diff_x(diff2_x(u))` and `kd.derivative_field(..., order=3)` now give the same numbers. On
+  the bundled KdV field the true equation fits with an NMSE of 3.3e-6 (1.2e-3 before) and
+  coefficients -1.0000 and -0.0025 (-0.9985 and -0.00253). Numbers with a third derivative
+  change in DISCOVER, PySINDy, PySR, EqGPT on a grid, `kd.evaluate_terms`, `kd.refit_terms`
+  and forward integration; SGA, LLM4ED, DLGA, `derivatives="fd2"`, `"autograd"` and
+  `method="weak"` are unaffected. The new column passes 1.83 times as much white noise, which
+  matters for data that are not denoised: with `denoise=False`, PySINDy's coefficients on KdV
+  are more than 10 % off from 0.006 % noise on (0.01 % before). Refit frames record
+  `kd-fd-v2` in place of `kd-fd-v1`.
+- **Breaking**: the reduced end formulas of a third derivative reach four points at each end
+  of a non-periodic axis (two before). `trim="by_order"` drops those four and so needs at least
+  nine points on that axis; with an integer `trim`, use at least 4. `kd.block_dispersion` with
+  finite differences trims every axis the same way, and by at least two points; its value is
+  unchanged for a law in `u_x` and `u_xx` and changes on a non-periodic axis for a term with
+  a third derivative or a derivative of a derivative such as `diff_x(u_x)`.
+- **Breaking**: a checkpoint of 0.10.0 continues with the old settings only when they are
+  passed. `Model.fit` gives an omitted parameter the default of the installed version; it
+  refuses when the parameter must not change on resume and names the stored value, and it logs
+  the change otherwise. Pass:
+  - SGA on a grid: `population=20`. The search continues with the new AIC count.
+  - DISCOVER on a grid: the first column of the table above and `drop_negligible_terms=False`.
+    The refusal does not name `generations`, `batch_size`, `epsilon`, `learning_rate`,
+    `entropy_weight` and `max_length`. This works for one field `u` on the axis `x`; resume
+    any other data with 0.10.0.
+  - DISCOVER with `pinn`: these and the earlier network settings given above.
+  - DISCOVER on a table, when only one of `batch_size` and `epsilon` was given: the other one,
+    16 or 0.1.
+  - PySINDy and PySR: the old `terms`, and for PySINDy on a grid `threshold=0.1`. Fit PySINDy
+    again instead when `terms` has a third derivative: a resumed run keeps its old
+    coefficients.
+  - Any of them on noisy data: `denoise=False`.
+
+  `kd-ui` passes the old values itself when it resumes a run; it cannot resume a DISCOVER run
+  on a grid that used the old default `library`.
+- **Breaking**: a checkpoint written by a `CheckpointCallback` passed in `callbacks=` names its
+  dataset and its denoising, as one written through `checkpoint_dir=` does. `Model.fit` repeats
+  the denoising and refuses to resume the checkpoint on other data; start a new fit there.
+- **Breaking**: the candidate results that a DISCOVER run passes to runner callbacks have
+  `residuals=None`. Read `result_.final_eval.residuals`, or evaluate the expression again with
+  `kd.evaluate_terms`.
+- **Breaking**: `best_expr_` of SGA lists the same terms as the printed law. It dropped every
+  coefficient below 1e-10. The string is stored as `expression` in the run record, so a run
+  with such a term has another `expression` and `evidence_hash` than in 0.10.0. Existing
+  records still verify.
+- **Breaking**: the built-in instrument schema digest changes from 0.10.0's `ca1a9b86…` to
+  `938ed3ac…`. Agent experience documents and action libraries built under the old digest are
+  refused; build them again.
+- `kd.instrument_schemas()` lists EqGPT and LLM4ED before PySR; KD Studio shows the algorithms in
+  this order.
+- `kd.Model(algorithm="eqgpt")` runs on grid data without further settings. `sparsity_alpha`,
+  which every call had to pass before, has the default 0.01 there. On clean Burgers, KdV,
+  Chafee-Infante and Allen-Cahn data and on a smooth KdV field, this value found the right
+  equation in 15 of 15 runs of 50 generations (seeds 0 to 2). Raise the value to about 0.1 when
+  the result has extra terms with very small coefficients, as on clean convection-diffusion data,
+  and lower it to about 0.001 when a small term is missing. The steady and multi-case modes still
+  need their settings, and the error names them. `EqGPTConfig` still requires `sparsity_alpha`,
+  and its presets keep their values.
+- **Breaking**: an EqGPT search on grid data runs 15 generations by default instead of 50. On
+  the same five clean fields it found the right equation in all 25 runs (seeds 0 to 4) and
+  again in 5 repeats with 4 threads. A run takes 7 to 9 minutes with 4 CPU threads instead of
+  about 25. Pass `generations=50` for the earlier length. Resuming a checkpoint of such a
+  search without `generations` now adds 15 generations, not 50, because the number counts for
+  each segment. The steady and multi-case modes keep 50.
+- Agent controller: a `run_discovery` call that omits `generations` takes KD's default for
+  the algorithm and the kind of data; it used to take 10. An LLM4ED search that omits it can
+  use its whole allowance of 200 provider calls, where it used about 40. The provider charges
+  for these calls or counts them against a quota; pass a smaller `generations` to spend less.
+  Searches of the controller read their input as registered, without automatic denoising.
+- `Model.fit` prints the final equation in its closing line, after the best score of the
+  search. It printed the best expression, which can hold terms the final equation leaves out.
+  `kd.search.build_mini_table` and the batch reports show the final equation too.
+- A refused resume says what is possible: the KD version that wrote the checkpoint resumes
+  it with the original arguments, this version only with the stored values it names, and
+  only if it accepts them for the data.
+- DISCOVER evaluates an expression once per search and keeps less in memory; on tables it
+  fits the inner constants of an expression once per search and evaluates its constant-free
+  parts once per fit. Results are the same. On a table a search can differ from an earlier
+  version when SciPy is not 1.17.1, because the finite-difference step of the fit now follows
+  the rule of that version.
+- Evaluating a term set parses each term once, and very deeply nested expressions no longer
+  raise `RecursionError`.
+- `kd-ui`: the forward error is measured on the data as loaded for every run. It
+  used to be measured on the smoothed copy of a run that smoothed its data, so
+  the value of such a run differs from the one of 0.10.0. It is now computed
+  after every search without a request.
+- `kd-ui`: the checks are named "Forward error", "Drop-one-term test" and
+  "Subdomain test", and the algorithms by their published names. IBM Plex ships
+  with the page.
+- `kd-ui`: the Search page says that a mode that trains a field network does not denoise first.
+- Examples 07 and 09 run DISCOVER on its default parameters; example 07 recovers the
+  Burgers equation.
+- The documentation of `kd.refit_terms` and `WeakFormOptions` says which options to pass on
+  clean data (`bump_degree=6` and half-widths of at least 16 points along `x`). On such data
+  the default options can give wrong coefficients, as in 0.10.0.
+- `kd-ui`: Compare puts runs together that were made on the same values with the same
+  periodic axes, whatever name a program outside the page gave the data, and each row names the
+  data of such a run. Runs of the page itself must also be on one registered dataset. Compare
+  required the same name before, so a run that a script or the agent made on a file could not
+  join. Beside a run of the page, an outside run that can belong to more than one registered
+  dataset is refused.
+- `kd-ui`: the drop-one-term test, the subdomain test and the comparison refit the terms that
+  the equation shows, with like terms added; they used the terms as the search wrote them. Where
+  the shown terms cannot replace those on the data, the terms of the search are used and the
+  page says so. Compare lists the terms behind each NMSE, and the result page says which terms
+  the scores of a search belong to. A derivative taken in several steps, such as `u_x_x`, is
+  listed there by its KD code, to tell it from `u_xx`.
+- `kd-ui`: a run is queued with the settings shown at the click, also when the form is changed
+  or the page is left while KD checks them. Leaving the page during the check queued nothing
+  before.
+- `kd-ui`: Candidates shows an equation that a search kept in several spellings as one row with
+  the rank and score of each. The CSV of a comparison has columns for the preprocessing, the
+  refitted terms and the name of the data. A low-passed input is named with its time window.
+- **Breaking**: `kd.viz.plugin_panels.BandPanel` requires `labels`, the names of its curves.
+- Reports leave out figures without content: the surrogate training curve of a run without a
+  surrogate (`list_plots()` still names it, with `has_data=False`), and the convergence figure
+  of a run of one step (PySR, PySINDy).
+- The Coefficients and Equation Tree figures of a report show the terms of its equation. For a
+  Burgers law printed as `0.1*u_xx - 0.5*(u**2)_x`, the coefficient figure had two bars for
+  diffusion, `u_xx` at 0.04 and `-u_xx` at -0.06, and now has one at 0.1. A term fitted with the
+  coefficient zero keeps its row, below the others. `plot_coefficient_bar` and
+  `plot_equation_tree` take an optional `dataset`, on which the sum of like terms is checked as
+  in `kd.printed_terms`.
+- The Equation Tree figure draws the numbers inside a term, such as the exponent factor in
+  `exp(-0.7*r)`; only the fitted coefficient of each term is left out.
+- The comparison sheet, the time integration of a report and `kd.forward_error` use a term in
+  which a variable cancels as it prints: `diff2_x(sub(x, u))` with the coefficient -0.1 as
+  `0.1*u_xx`. The printed form replaces the fitted one only when it leaves the values of the law
+  on the data unchanged up to rounding.
+- The Pareto table of a run without scales lists the terms of each equation once per set of
+  terms, without a Scale column. The comparison sheet names runs beside horizontal bars, places
+  the legend below the panels and has distinct colours for up to eight runs. Captions, axis
+  labels and notes describe what a figure shows; the section "Plugin plots" is now
+  "Algorithm-specific figures".
+- The equation card and the HTML report head the fitted coefficients "Discovered"; they said
+  "Published", which now stands only for a run with a Sketch.
+- Laws with `sin`, `cos`, `exp`, `log` or `sqrt` can print in another order or spelling
+  (`exp(x + 1/x)`). Their terms and coefficients are the same.
+- The error for `derivatives="autograd"` with DISCOVER says how to search on the derivatives of
+  a neural network: leave `derivatives` out and pass `pinn=PINNConfig()`.
+- The lowest accepted versions are Matplotlib 3.10 and psutil 5.9 (3.10.8 and 6.0 before).
+  The versions that Google Colab has installed are sufficient, so installing KD in a Colab
+  notebook no longer replaces them.
+
+### Fixed
+
+- `Model.report()` and the LaTeX typesetting behind it work with Matplotlib 3.11
+  as well as 3.10. Under 3.11 every report failed with
+  `ValueError: too many values to unpack (expected 5)`.
+- The printed law states what was fitted, in `str(result_.equation)`, the report, the figures
+  and `kd.format_record_equation`, also for existing records. An expression in coordinates
+  alone is differentiated (`diff2_x(u - x)` prints `u_xx`, not `u_xx - x_xx`), a constant
+  factor comes out of a derivative, and a term that divides by an identically zero expression
+  prints with the weight that KD's protected division gives it (`u**3`, not `zoo*u**3`); a
+  square or cube of such a division prints as `(u/0)**3` with its fitted coefficient. SGA laws
+  no longer lose such terms. The coordinates are the axes of the fitted data and the axes a
+  derivative names, so a field `D_c` next to a field `c` no longer removes terms from the text.
+- The printed law adds the terms of one derivative. SGA can fit diffusion through two
+  stencils, and `0.04099*u_x_x + 0.05902*u_xx` now prints as `0.1*u_xx`; `u_x_xx` prints as
+  `u_xxx` and `u_y_x` as `u_x_y`. Inside a quotient or a function the spellings stay.
+  Coefficients are rounded after like terms are added and before a power of a sum is expanded,
+  and progress lines round them to four figures. The fitted terms and the stored support keep
+  the terms apart.
+- `kd.law_from_equation` reads the equations KD prints. A derivative of a bracket, as in
+  `u_t = 0.0975*u_xx - 0.4856*(u**2)_x`, becomes the terms `u*u_x` and `u_xx`; it raised a
+  `SyntaxError`. Equations with `0` or the target of a table on the left are read too. Text it
+  cannot read, such as the printed Laplacian `∇²(u)`, raises `ValueError`, also in
+  `kd.judge_law`. `kd.refit_terms(..., method="weak")` takes the constant as `1`, the way
+  `kd.law_from_equation` returns it, as well as `one`.
+- A report integrates an SGA law with the unlimited squares and cubes SGA fitted it with, and a
+  term that divides by zero counts with its weight, not with its raw coefficient.
+- `kd.viz.plots` resolves after a plain `import kd`. It raised `AttributeError`
+  unless something else had imported it. `import kd` still does not load Matplotlib.
+- Agent controller: the experience reader completes the record of a killed search with the
+  defaults of the mode that ran.
+- `kd-ui`: the search form shows the default of the chosen mode and submits every value the
+  user entered. On a table it showed the grid value of DISCOVER's parameters, and an entry
+  equal to the shown value was not sent. PySR's `generations` shows 50, the value a run uses,
+  instead of 40. The progress of a run, the two resume forms and "Edit and rerun" use the
+  number of generations of that run.
+- `kd-ui`: choosing DISCOVER's network mode is enough to run it. Without a value entered for
+  `pinn`, KD ran the finite-difference mode.
+- `kd-ui`: a resumed run keeps every value its source run used unless the user changes it, also
+  where the request named none and the default has changed since. A run that was killed is
+  resumed with its own parameters instead of the defaults.
+- `kd-ui`: the drop-one-term and subdomain tests of a run with a Savitzky-Golay
+  window (`savgol_window`) are measured on the smoothed field the search read.
+  They used the field without the window.
+- `kd-ui`: the subdomain test of an equation with a third derivative no longer fails.
+- `kd-ui`: Compare names a dataset by the name it was registered under, so a
+  noisy copy is told apart from the original.
+- `kd-ui`: a drop-one-term or subdomain result that an earlier version computed for other terms
+  than the equation shows is greyed and marked, with a button to compute it again.
+- `kd-ui`: the equation on the page of a run adds like terms, as the result page does. It
+  showed `0.041*u_xx + 0.059*u_xx` for `0.1*u_xx` when a search had written `u_xx` in two ways.
+- `kd-ui`: the start time of a run is the time its fit began. The run lists and the record
+  section showed the time the run ended.
+- A search with a pinned or anchored `kd.Sketch` no longer stalls or runs out of memory on
+  deeply nested candidate terms; a term too long to be compared with the pinned columns (above
+  5,000 names once it is written out) is refused. A DISCOVER search on Allen-Cahn with `u`
+  pinned and `u_xx` anchored takes 12 to 14 s; it took 102 s. Reports of an equation with such a
+  term finish. `kd.judge_law` and `kd.term_monomial_keys` raise `ValueError` for a term that is
+  too long, and the agent's `submit_answer` refuses the law as `invalid_term`.
+- Writing a report, a comparison or a progress line no longer runs without end on a search
+  candidate with nested functions such as `cos(log(log(log(...))))`.
+- The report of a law with a term in which a variable cancels, such as `diff2_x(sub(x, u))`,
+  could take minutes and have no integration figures: more than 500 s for an SGA law on Burgers
+  and 302 s for one on KdV. Both take under 20 s on a laptop and have the figures.
+  `kd.forward_error` of these two laws is 5.2e-5 and 7.9e-5; the solver gave up before
+  (`reason="solve-failed"`).
+- `kd.evaluate.compare_results` shows an SGA run on KdV with an NMSE of 2.5e-6, as the report of
+  that run does. It showed 1.06, because it refitted a column 1e10 times too large.
+- `kd.forward_error` and the report integrate a term in its printed form also when the samples in
+  time are not evenly spaced. The Allen-Cahn law with `diff2_x(sub(x, u))` on 19 uneven times has
+  the forward error 4.8e-5; it was 0.42.
+- The time integration of a report stops 60 s after the start of the report. The integration
+  figures and the notes then state that it did not finish.
+- The ground-truth table of a report is left out, with one sentence, when the law is too long
+  once its derivatives of products are written out. Such a law could keep the report busy for
+  minutes.
+- An equation no longer prints one term twice when a product expands to it, as
+  `mul(u_x_x, add(u, 1))` does beside `u_xx`.
+- A report prints a ground truth given as `u_t + u*u_x - 0.1*u_xx = 0` solved for the left side of
+  the discovered law, `u_t = -u*u_x + 0.1*u_xx`. Below the law the implicit form looked as if the
+  signs were reversed.
+- The title of a report on a regression table made from trajectories names the kind of data and
+  the target, `trajectory data for dx_dt`, instead of the 64-digit name of the table. The run
+  configuration and the JSON record keep that name.
+- The Term Presence figure has one row for each term the printed equations write: a fitted
+  `u*(u - x)` counts for `u^2` and for `u x`, and `v_xx` and `diff_x(v_x)` share a row when `v`
+  itself is among the terms.
+- The Convergence plot of a run whose best score changes only in the fifth digit or beyond is a
+  flat line, and its ticks are the scores themselves. The axis was scaled to a change of 1e-8 and
+  named its ticks by their difference from a constant. `plot_convergence` keeps the tick format
+  and the y range that the caller has set, and two runs drawn on one axis both stay in view.
+- Term Presence and Search Score Distribution of a run with one iteration name only iteration 0,
+  not -0.4 or 0.2.
+- The Time Slices figure of a run without an integrated field prints the reason below the panels.
+  It was printed across the observed curves.
+- A Coefficients or Pareto Front figure whose terms cannot be read leaves a warning in the
+  report. The error of the Pareto Front figure stopped the whole report.
+- The note on protected operators names them as the equation shows them ("a cube" for `u**3`),
+  and the captions of the Genome Tree and Pareto Front figures say what `d^2` means and that
+  equal sets of terms are one row.
+- Agent controller: `kd-agent experience build` reads a file that contains a search resumed from
+  a checkpoint; it refused the whole file. The checkpoint is compared with the entry in the
+  first search's `checkpoints/manifest.json`. Where KD could not record which search was
+  continued, only that search is left out.
+- Figures print "clipped, actual [...]", and mark the end of the color bar, only when a
+  field exceeds the color scale by more than 1 % of its range. They did so for the rounding
+  error of an integration.
+- The report of an equation of second order in time leaves out the field comparison, the time
+  slices and the error heatmap, and says once that KD integrates equations of first order in
+  time. Each of the three figures printed that message in red.
+
 ## [0.10.0] - 2026-11-09
 
 ### Added
@@ -3594,7 +4046,8 @@ The first release on PyPI. The distribution is named `sail-kd` (`pip install sai
   run. It now emits a single Float literal, exact when the rational is a
   binary float (1/2, 3/4), approximate otherwise (1/3).
 
-[Unreleased]: https://github.com/Scientific-Artificial-Intelligence-Lab/kd/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/Scientific-Artificial-Intelligence-Lab/kd/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Scientific-Artificial-Intelligence-Lab/kd/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Scientific-Artificial-Intelligence-Lab/kd/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Scientific-Artificial-Intelligence-Lab/kd/compare/v0.8.2...v0.9.0
 [0.8.2]: https://github.com/Scientific-Artificial-Intelligence-Lab/kd/compare/v0.8.1...v0.8.2

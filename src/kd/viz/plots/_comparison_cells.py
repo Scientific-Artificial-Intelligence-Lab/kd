@@ -6,7 +6,12 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from kd.core.equation.rendering import format_equation
-from kd.core.expr.sympy_bridge import format_pde, to_sympy, to_unicode
+from kd.core.expr.sympy_bridge import (
+    expression_text,
+    format_pde,
+    to_sympy,
+    to_unicode,
+)
 from kd.viz._result_data import _NO_SKETCH_SOLUTION, _equation_data, _equation_lhs
 from kd.viz.equation_display import (
     RENDER_ERRORS as _RENDER_ERRORS,
@@ -81,6 +86,7 @@ def _fitted_formatted(result: ExperimentResult) -> FormattedEquation | None:
             coefficients,
             lhs=_equation_lhs(result),
             selected_indices=selected,
+            as_computed=True,
         )
     except _RENDER_ERRORS:
         logger.exception("Failed to format summary-table equation as full PDE")
@@ -93,7 +99,10 @@ def _fitted_equation_text(result: ExperimentResult) -> str | None:
         return None
 
 
-    return _single_line(formatted.unicode, lambda: f"{formatted.lhs} = {formatted.rhs}")
+    return _single_line(
+        formatted.unicode,
+        lambda: f"{formatted.lhs} = {expression_text(formatted.rhs)}",
+    )
 
 
 def _structure_text(
@@ -101,7 +110,10 @@ def _structure_text(
 ) -> str | None:
     code = result.best_expression
     try:
-        return _single_line(to_unicode(code), lambda: str(to_sympy(code)))
+        return _single_line(
+            to_unicode(code),
+            lambda: expression_text(to_sympy(code, as_computed=True)),
+        )
     except _RENDER_ERRORS:
 
 

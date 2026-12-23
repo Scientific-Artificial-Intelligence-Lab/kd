@@ -63,12 +63,22 @@ def _require_diagnostics_enabled() -> None:
 
 
 
+
+
+
+
+
+
+
+
+DEFAULT_BATCH_SIZE = 500
+DEFAULT_EPSILON = 0.02
+
 DEFAULT_N_ITERATIONS = 2000
 DEFAULT_SEED: int = 0
 DEFAULT_MIN_LENGTH = 2
-DEFAULT_MAX_LENGTH = 15
-DEFAULT_BATCH_SIZE = 16
-DEFAULT_NUM_UNITS = 16
+DEFAULT_MAX_LENGTH = 64
+DEFAULT_NUM_UNITS = 32
 DEFAULT_NUM_LAYERS = 1
 DEFAULT_EMBEDDING_DIM = 4
 DEFAULT_OBSERVE_PARENT = True
@@ -76,16 +86,15 @@ DEFAULT_OBSERVE_SIBLING = True
 DEFAULT_OBSERVE_ACTION = False
 DEFAULT_OBSERVE_DANGLING = False
 DEFAULT_USE_EMBEDDING = False
-DEFAULT_ATTENTION = False
+DEFAULT_ATTENTION = True
 DEFAULT_ATTN_LENGTH = 10
-DEFAULT_INITIALIZER: Literal["xavier", "zeros"] = "xavier"
-DEFAULT_EPSILON = 0.10
+DEFAULT_INITIALIZER: Literal["xavier", "zeros"] = "zeros"
 DEFAULT_BASELINE = "R_e"
-DEFAULT_ENTROPY_WEIGHT = 0.005
+DEFAULT_ENTROPY_WEIGHT = 0.03
 DEFAULT_GAMMA = 0.5
 DEFAULT_REWARD_ALPHA = 0.01
-DEFAULT_LEARNING_RATE = 0.001
-DEFAULT_ENTROPY_GAMMA = 1.0
+DEFAULT_LEARNING_RATE = 0.0025
+DEFAULT_ENTROPY_GAMMA = 0.7
 DEFAULT_MAX_DIFF_ORDER: int | None = 4
 DEFAULT_USE_REPEAT_PRIOR = True
 DEFAULT_REPEAT_TOKENS = ["add"]
@@ -94,7 +103,7 @@ DEFAULT_USE_TRIG_PRIOR = True
 DEFAULT_USE_INVERSE_PRIOR = True
 DEFAULT_USE_DIFF_DESCENDANT_PRIOR = True
 DEFAULT_USE_DIFF_CHILD_PRIOR = True
-DEFAULT_SOFT_LENGTH_LOC: float | None = None
+DEFAULT_SOFT_LENGTH_LOC: float | None = 10.0
 DEFAULT_SOFT_LENGTH_SCALE = 5.0
 DEFAULT_STABILITY_SELECTION = 0
 DEFAULT_PINN_N_CYCLES = 2
@@ -105,6 +114,7 @@ DEFAULT_STABILITY_QUEUE_CAPACITY = 10
 
 
 DEFAULT_MAGNITUDE_FILTER: bool = False
+DEFAULT_DROP_NEGLIGIBLE_TERMS: bool = True
 
 
 
@@ -123,26 +133,30 @@ DEFAULT_DIAGNOSTIC_SCAFFOLD_NEUTRAL_TOKENS: tuple[str, ...] = ()
 DEFAULT_TOKEN_BIAS_TOKENS: tuple[str, ...] = ()
 DEFAULT_TOKEN_BIAS_WEIGHT: float = 0.0
 
-DEFAULT_OPERATORS = ["add", "mul", "sub", "div", "sin", "cos", "diff_x", "diff2_x"]
+DEFAULT_OPERATORS = ["add", "mul", "div", "diff_x", "diff2_x", "diff3_x", "n2", "n3"]
 DEFAULT_STATE_VARS = ["u"]
-DEFAULT_COORD_VARS = ["x", "t"]
+DEFAULT_COORD_VARS = ["x"]
 
 
 
 
 
 DEFAULT_SPATIAL_AXES: tuple[str, ...] = ("x", "y")
-_DEFAULT_BASE_OPERATORS = ["add", "mul", "sub", "div", "sin", "cos"]
+_DEFAULT_BINARY_OPERATORS = ["add", "mul", "div"]
+_DIFF_HEADS = ["diff", "diff2", "diff3"]
+_DEFAULT_POWER_OPERATORS = ["n2", "n3"]
 
 
 @dataclass(frozen=True, slots=True)
 class PINNConfig:
     """PINN hyperparameters; a ``DiscoverConfig.pinn`` value selects the PINN mode.
 
-    The network and budget defaults are from ``config_pde_pinn.json``. The
-    research settings explicitly set the
-    values of ``coef_pde``, ``obs_ratio`` and ``local_sample`` (``1.0``,
-    ``1.0`` and ``False`` here); callers can pass their recorded values.
+    The network and budget defaults were chosen by measurement on 1-D grid data.
+    The upstream reference configuration (``config_pde_pinn.json``) is larger:
+    ``number_layer=8``, ``n_hidden=20``, ``pretrain_epoch=200_000``,
+    ``pinn_epoch=1_000`` and ``n_collocation=50_000``, with the ``activation``
+    and ``lr`` used here; pass these values to run it. The research settings also
+    set ``coef_pde``, ``obs_ratio`` and ``local_sample``.
 
     Two paths read this config. ``kd.Model`` runs the PINN mode inside its own
     loop of ``generations`` search generations. The standalone
@@ -151,19 +165,19 @@ class PINNConfig:
     reads says so.
     """
 
-    number_layer: int = 8
+    number_layer: int = 4
     """Number of hidden layers of the network."""
-    n_hidden: int = 20
+    n_hidden: int = 50
     """Width of every hidden layer of the network."""
     activation: Literal["tanh", "sin", "relu"] = "tanh"
     """Activation function of the hidden layers."""
-    pretrain_epoch: int = 200_000
+    pretrain_epoch: int = 10_000
     """Maximum number of full-batch Adam epochs of the pretraining on the observations,
     which runs once before the search. With a validation split
     (``pretrain_val_ratio``) it stops early after ``early_stop_patience`` epochs
     without improvement and keeps the weights of the best validation loss.
     """
-    pinn_epoch: int = 1_000
+    pinn_epoch: int = 500
     """Maximum number of full-batch Adam epochs of one PINN phase, which retrains the
     network on the best equation found so far. The time of a phase grows with this
     number times the number of residual points (collocation points plus local
@@ -203,7 +217,7 @@ class PINNConfig:
     ``generations = n_iterations + n_cycles * cycle length`` reproduces the
     standalone schedule.
     """
-    n_collocation: int = 50_000
+    n_collocation: int = 2_000
     """Number of collocation points sampled over the data's axis ranges, before
     ``collocation_cut_ratio`` trims the ends of every axis. The search evaluates
     its candidates on the points that remain, and every PINN phase computes the
@@ -212,9 +226,9 @@ class PINNConfig:
     local_sample: bool = False
     """Whether a PINN phase also computes the residual on points sampled around the
     observations (``local_multiplier`` per observation, plus the observations
-    themselves). Set it to ``True`` when the observations are a subsample of the
-    grid (``obs_ratio`` below ``1.0``); with every grid point observed it would
-    add ``local_multiplier + 1`` residual points per grid point.
+    themselves), which adds ``local_multiplier + 1`` residual points per
+    observation. The research settings use it with 4 % of the grid points observed
+    (``obs_ratio=0.04``).
     """
     local_multiplier: int = 20
     """Number of points sampled around each observation when ``local_sample`` is
@@ -230,9 +244,9 @@ class PINNConfig:
     ``max(50, early_stop_patience * 10)`` capped by the loop length.
 
     Dormancy: at PINN-training defaults this saturates to ``pinn_epoch``
-    (``500*10`` capped by ``1000``) -> PINN early-stop is a no-op; set an
+    (``500*10`` capped by ``500``) -> PINN early-stop is a no-op; set an
     explicit value ``< pinn_epoch`` to enable it. Pretrain early-stop works
-    normally (``5000 < 200000``).
+    normally (``5000 < 10000``).
     """
     pretrain_val_ratio: float = 0.2
     """Share of the observations held out as the validation split of the pretraining,
@@ -254,12 +268,11 @@ class PINNConfig:
     """Number of residual points a PINN phase evaluates per chunk. ``None`` evaluates
     up to 65,536 points in one batch and switches to chunks of 16,384 above that.
     """
-    obs_ratio: float = 1.0
+    obs_ratio: float = 0.25
     """Share of the grid points the network is trained on, in ``(0, 1]``; at least
     10 points are kept. Only ``kd.Model`` reads the field, to draw this
     subsample. ``PINNCycleRunner`` receives ready-made observations, and the
     research driver subsamples at its own constant and records that value here.
-    Below ``1.0``, set ``local_sample`` to ``True``.
     """
     collocation_cut_ratio: float = 0.05
     """Share of the collocation points trimmed at each end of every axis, in
@@ -312,8 +325,12 @@ def default_library_config(
 
     Every field is a leaf, sorted by name, whatever the left-hand side is
     (the target is the dataset's lhs, not a token); the coordinate leaves are
-    ``spatial_axes`` in the order given, then ``t``; the operators are the six
-    base operators and, per axis ``a``, ``diff_a`` and ``diff2_a`` after them.
+    ``spatial_axes`` in the order given; the operators are ``add``, ``mul``,
+    ``div``, then per axis ``a`` the group ``diff_a``, ``diff2_a``, ``diff3_a``,
+    then ``n2`` and ``n3``. That is the vocabulary of the upstream reference
+    configurations. It has no ``sub``: a fitted coefficient carries its own
+    sign, so a difference of terms needs no token. It has no time leaf: an
+    equation with an explicit ``t`` needs a library that names it.
     For ``["x"]`` and ``["u"]`` this is the dataclass default
     (``DEFAULT_OPERATORS``, ``DEFAULT_STATE_VARS``, ``DEFAULT_COORD_VARS``),
     list for list and in the same order, which is what fixes the controller's
@@ -332,11 +349,12 @@ def default_library_config(
         )
     return LibraryConfig(
         operators=[
-            *_DEFAULT_BASE_OPERATORS,
-            *(f"{head}_{axis}" for axis in spatial_axes for head in ("diff", "diff2")),
+            *_DEFAULT_BINARY_OPERATORS,
+            *(f"{head}_{axis}" for axis in spatial_axes for head in _DIFF_HEADS),
+            *_DEFAULT_POWER_OPERATORS,
         ],
         state_vars=sorted(fields),
-        coord_vars=[*spatial_axes, "t"],
+        coord_vars=list(spatial_axes),
     )
 
 
@@ -349,9 +367,12 @@ def _default_library_config() -> LibraryConfig:
 class DiscoverConfig:
     """Configuration for a DISCOVER (RL + optional PINN) search run.
 
-    Default values are a smoke-test configuration; to reproduce paper
-    results use ``burgers_preset()`` / ``chafee_preset()``. Paper-comparison
-    experiments MUST go through presets.
+    Default values are the settings the upstream reference configurations
+    share across equations. ``burgers_preset()`` and ``chafee_preset()`` are
+    the per-equation reference configurations; paper-comparison experiments
+    MUST go through them. On tabular data, ``kd.Model`` fills a field that is not
+    passed from the tabular mode's own defaults (``default_overrides`` in
+    ``kd.instrument_schemas()``), so the defaults listed below are those of a grid.
 
     DISCOVER trains an LSTM controller with risk-seeking policy gradient to
     propose candidate equations, optionally backed by a PINN surrogate for
@@ -388,11 +409,12 @@ class DiscoverConfig:
     """With ``pinn`` set, the number of search generations before the first PINN phase,
     which must be smaller than ``Model(generations=...)`` for any PINN phase to run;
     without ``pinn``, ``kd.Model`` ignores this field and warns on a non-default value.
-    The default 2000 is not smaller than the facade's default of 50 generations. On
-    the standalone paths, where ``Model(generations=...)`` does not exist, it is the
-    number of search iterations the entry point runs, one controller batch per
-    iteration, and the length of a ``PINNCycleRunner`` cycle unless
-    ``PINNConfig.cycle_n_iterations`` sets the later cycles.
+    When a call passes ``pinn`` and neither this field nor a ``config``, ``kd.Model``
+    uses the PINN mode's own default instead of the one here. On the standalone paths,
+    where ``Model(generations=...)`` does not exist, this field is the number of search
+    iterations the entry point runs, one controller batch per iteration, and the length
+    of a ``PINNCycleRunner`` cycle unless ``PINNConfig.cycle_n_iterations`` sets the
+    later cycles.
     """
     seed: int = DEFAULT_SEED
     """Random seed of the search: ``torch.manual_seed`` is called with this value when
@@ -404,11 +426,13 @@ class DiscoverConfig:
     library: LibraryConfig = field(default_factory=_default_library_config)
     """Operator/terminal table the controller samples expression trees from. It
     carries three lists: ``operators`` (the function set, default ``["add",
-    "mul", "sub", "div", "sin", "cos", "diff_x", "diff2_x"]``), ``state_vars``
-    (default ``["u"]``) and ``coord_vars`` (default ``["x", "t"]``). ``Library``
-    lays the tokens out in the order coord_vars, state_vars, operators, and that
-    order fixes the token indices the controller's logits and the sampling priors
-    address.
+    "mul", "div", "diff_x", "diff2_x", "diff3_x", "n2", "n3"]``), ``state_vars``
+    (default ``["u"]``) and ``coord_vars`` (default ``["x"]``). On a grid with other
+    spatial axes or more fields, ``kd.Model`` builds the default over them. An
+    equation with ``sin``, ``cos``, ``exp`` or ``log``, or with an explicit ``t``,
+    needs a library that names them (``t`` in ``coord_vars``). ``Library`` lays the
+    tokens out in the order coord_vars, state_vars, operators, and that order fixes
+    the token indices the controller's logits and the sampling priors address.
     """
     min_length: int = DEFAULT_MIN_LENGTH
     """Minimum length of a sampled expression, in tokens. The sampler is forbidden from
@@ -416,7 +440,7 @@ class DiscoverConfig:
     out shorter is rejected before evaluation.
     """
     max_length: int = DEFAULT_MAX_LENGTH
-    """Maximum number of tokens in a sampled expression tree, default 15. The
+    """Maximum number of tokens in a sampled expression tree. The
     length prior forbids any operator that could not still finish the tree within
     this budget, so a sample never exceeds it; the same bound also caps the
     complexity of the frontier rows the plugin publishes.
@@ -424,9 +448,10 @@ class DiscoverConfig:
     batch_size: int = DEFAULT_BATCH_SIZE
     """Number of candidate expressions sampled per search iteration, and the batch the
     policy-gradient update is computed from; larger batches give a steadier signal at
-    more compute per iteration. On tabular data, ``kd.Model`` defaults to 500 with
-    ``epsilon=0.05`` to retain multiple reward-bearing samples after invalid candidates
-    are removed.
+    more compute per iteration. Through ``kd.Model`` a search evaluates ``generations``
+    times ``batch_size`` expressions. A smaller batch needs a larger ``epsilon`` (see
+    that field). On tabular data, ``kd.Model`` defaults to 500 with ``epsilon=0.05`` to
+    retain multiple reward-bearing samples after invalid candidates are removed.
     """
 
     num_units: int = DEFAULT_NUM_UNITS
@@ -490,10 +515,12 @@ class DiscoverConfig:
     retained share can exceed ``epsilon`` (an all-equal batch keeps everything). Must
     lie in ``(0, 1]``. With the ``R_e`` baseline the advantage is ``reward - quantile``,
     so ``batch_size * epsilon`` must exceed 1 or the quantile is the batch maximum and
-    the reward term of the loss is identically zero. The default ``0.10`` is sized for
-    the default batch of 16; the packaged PDE presets pair 0.01-0.02 with batches of
-    500-1000. On tabular data, ``kd.Model`` defaults to 0.05 with a batch of 500 so
-    multiple samples can have nonzero advantage after invalid candidates are removed.
+    the reward term of the loss is identically zero. The default is sized for the
+    default ``batch_size``, where the product is 10; it stays as it is when only
+    ``batch_size`` is passed, so a batch small enough to bring the product to 1 or
+    less needs an explicit ``epsilon``. On tabular data, ``kd.Model`` defaults to 0.05
+    with a batch of 500 so multiple samples can have nonzero advantage after invalid
+    candidates are removed.
     The ``batch_size * epsilon > 1`` rule applies to the remaining valid batch.
     """
     baseline: str = DEFAULT_BASELINE
@@ -525,9 +552,8 @@ class DiscoverConfig:
     """
     entropy_gamma: float = DEFAULT_ENTROPY_GAMMA
     """Per-position decay of the entropy bonus: the entropy at position ``t`` of a
-    sampled sequence is weighted by ``entropy_gamma ** t``. The default 1.0 weights
-    every position equally; values below 1 concentrate the exploration bonus on the
-    first tokens.
+    sampled sequence is weighted by ``entropy_gamma ** t``. 1.0 weights every position
+    equally; values below 1 concentrate the exploration bonus on the first tokens.
     """
     max_diff_order: int | None = DEFAULT_MAX_DIFF_ORDER
     """Highest cumulative derivative order allowed in a sampled expression; candidates
@@ -577,7 +603,7 @@ class DiscoverConfig:
     """Target expression length in tokens: past position ``soft_length_loc`` the
     sampling logits of operator tokens are reduced by ``(t - soft_length_loc)**2 / (2
     * soft_length_scale)``, so sampling tends to terminate near that length.
-    ``None``, the default, leaves the prior off.
+    ``None`` leaves the prior off.
     """
     soft_length_scale: float = DEFAULT_SOFT_LENGTH_SCALE
     """Width of the length penalty past ``soft_length_loc``, which is ``(t -
@@ -608,6 +634,17 @@ class DiscoverConfig:
     ``5e-5`` or above ``1e4`` is marked invalid, so it scores zero reward and is
     dropped from controller training. Defaults to ``False``, which accepts a fit at
     any coefficient magnitude.
+    """
+    drop_negligible_terms: bool = DEFAULT_DROP_NEGLIGIBLE_TERMS
+    """When ``True`` (the default), the final equation leaves out the terms of the
+    best expression that barely contribute to the fit, and the remaining coefficients
+    are fitted again. A term goes when removing it raises NMSE by less than a fifth of
+    its current value and by less than ``0.002``, measured away from the edges of the
+    grid; the size of its coefficient does not matter. A term of the true equation
+    that contributes this little is left out as well. The search itself is not
+    affected, and the result keeps ``best_expression`` and lists a removed term with
+    coefficient 0. ``False`` returns the best expression as fitted. The step applies
+    to grid searches on finite differences without ``pinn`` and without a sketch.
     """
 
     diagnostic_scaffold: bool = DEFAULT_DIAGNOSTIC_SCAFFOLD
@@ -728,6 +765,13 @@ class DiscoverConfig:
         Operator names use our unary-diff convention:
         ``diff`` -> ``diff_x``, ``diff2`` -> ``diff2_x``, etc.
 
+        The library also offers the time coordinate ``t``, which the reference
+        does not: on 1-D data its only coordinate token is ``x``.
+
+        The preset leaves ``pinn`` at ``None``. A ``PINNConfig`` passed with it
+        has the defaults of that class, not the network and training budget of
+        the reference, which :class:`PINNConfig` lists.
+
         Pass ``**overrides`` to customize individual fields, e.g.
         ``DiscoverConfig.burgers_preset(batch_size=64, n_iterations=500)``.
         """
@@ -773,7 +817,8 @@ class DiscoverConfig:
         """Config matching DISCOVER reference for the Chafee-Infante equation.
 
         Identical to :meth:`burgers_preset` except ``max_length=256``
-        (reference: ``config_pde_Chafee.json``).
+        (reference: ``config_pde_Chafee.json``), so its library offers ``t``
+        too, which the reference does not.
         """
         chafee_overrides: dict[str, Any] = {"max_length": 256}
         chafee_overrides.update(overrides)

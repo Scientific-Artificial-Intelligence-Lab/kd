@@ -80,9 +80,9 @@ PER_CASE_PLOT_INFO = PlotInfo(
     name=_PER_CASE_PLOT_NAME,
     title=_PER_CASE_TITLE,
     description=(
-        "Reward of the discovered structure fitted to each wave-breaking case "
-        "on its own -- one bar per experiment. A uniformly high band shows a "
-        "single discovered law explaining every case."
+        "Reward of the discovered equation when its coefficients are fitted to "
+        "each wave-breaking experiment separately. Bars of similar height mean "
+        "that one equation fits every experiment."
     ),
 )
 _PER_CASE_XLABEL = "case"
@@ -138,20 +138,23 @@ _PANELS = PanelSet(
             name="reward_convergence",
             title="Reward Convergence",
             description=(
-                "Best top-k pool reward per epoch (the search's primary signal)."
+                "Best reward among the equations kept after each epoch. Higher is "
+                "better."
             ),
             metric=POOL_BEST_KEY,
             x_label=_X_LABEL,
+            ylabel="best reward",
             annotate=_annotate_reward_convergence,
         ),
         BandPanel(
             name="pool_reward_spread",
             title="Pool Reward Spread",
             description=(
-                "Top-k pool reward band (best / median / worst) per epoch -- pool "
-                "quality and diversity as the GPT proposer evolves."
+                "Best, median and worst reward among the equations kept after each "
+                "epoch. The language model is trained further on these equations."
             ),
             metrics=(POOL_BEST_KEY, POOL_MEDIAN_KEY, POOL_WORST_KEY),
+            labels=("best", "median", "worst"),
             x_label=_X_LABEL,
             ylabel="reward",
             gaps=_POOL_GAPS,
@@ -160,11 +163,12 @@ _PANELS = PanelSet(
             name="finetune_loss",
             title="Fine-tune Loss",
             description=(
-                "Mean cross-entropy loss of the per-epoch GPT fine-tune on the "
-                "top-k pool."
+                "Mean cross-entropy loss of the language model while it is trained "
+                "on the equations kept after each epoch."
             ),
             metric=FINETUNE_LOSS_KEY,
             x_label=_X_LABEL,
+            ylabel="cross-entropy loss",
             annotate=series_gap_annotator(_FINETUNE_GAPS),
         ),
     )

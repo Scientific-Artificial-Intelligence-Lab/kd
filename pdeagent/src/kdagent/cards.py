@@ -9,12 +9,12 @@ from typing import Any
 from kd import extension_source, instrument_schemas
 from kd.search import CATALOG_FILENAME, DEFAULT_RUNS_ROOT, RunDirPaths
 from kdagent import criteria
+from kdagent.data_source import search_facade_params
 from kdagent.instrument_doc import instrument_doc_sections
 from kdagent.lineage import TREE_FILENAME
 from kdagent.surrogate_training import surrogate_parameter_names
 
 DEFAULT_SEED = 0
-DEFAULT_GENERATIONS = 10
 
 
 _PARAM_TABLE_HEAD = (
@@ -39,13 +39,19 @@ def _text_cell(text: str) -> str:
     return text.replace("|", r"\|")
 
 
-def _default_cell(schema: dict[str, Any], name: str, default: Any) -> str:
-    suffixes = [
-        f"({mode['name']}: {json.dumps(mode['default_overrides'][name])})"
+def _default_cell(
+    schema: dict[str, Any], name: str, default: Any, *, required: bool = False
+) -> str:
+    of_modes = [
+        f"{mode['name']}: {json.dumps(mode['default_overrides'][name])}"
         for mode in schema["modes"]
         if name in mode["default_overrides"]
     ]
-    return " ".join([_cell(default), *suffixes])
+    if required:
+        return "; ".join(
+            [*of_modes, "otherwise **required**"] if of_modes else ["**required**"]
+        )
+    return " ".join([_cell(default), *(f"({value})" for value in of_modes)])
 
 
 def _override_notes(schema: dict[str, Any]) -> list[str]:
@@ -57,7 +63,7 @@ def _override_notes(schema: dict[str, Any]) -> list[str]:
         "call that passes any of them gets the plain default, the first value in "
         "the Default cell, for each key it leaves out."
         for mode in schema["modes"]
-        if mode["default_overrides"]
+        if mode["default_overrides"] and mode["overrides_as_group"]
     ]
 
 
@@ -97,18 +103,15 @@ def _parameters_markdown(schema: dict[str, Any]) -> str:
     tiers.update(
         {name: "identity_breaking" for name in schema["identity_breaking_fields"]}
     )
-    for row in schema["facade_params"]:
+    for row in search_facade_params(schema):
         if row["name"] == "seed" or row["effect"] == "unused":
             continue
         name = row["config_field"]
         note = fields[name]["description"] if name else _EFFECT_NOTES[row["effect"]]
-        default = row["default"]
-        if row["name"] == "generations":
-            default = DEFAULT_GENERATIONS
-            note += f"; this tool applies {DEFAULT_GENERATIONS} if you omit it"
         tier = tiers[name] if name else "facade control"
+        default = _default_cell(schema, name or row["name"], row["default"])
         lines.append(
-            f"| `{row['name']}` | `{row['kind']}` | {_default_cell(schema, name, default)} "
+            f"| `{row['name']}` | `{row['kind']}` | {default} "
             f"| {_cell(row['literal_values'])} | `{tier}` | {_text_cell(note)} |"
         )
     for row in schema["fields"]:
@@ -117,10 +120,8 @@ def _parameters_markdown(schema: dict[str, Any]) -> str:
             or row["name"] in schema["facade_inert_fields"]
         ):
             continue
-        default_cell = (
-            "**required**"
-            if row["required"]
-            else _default_cell(schema, row["name"], row["default"])
+        default_cell = _default_cell(
+            schema, row["name"], row["default"], required=row["required"]
         )
         lines.append(
             f"| `{row['name']}` | `{_text_cell(row['type'])}` | {default_cell} "
@@ -509,10 +510,7 @@ def common_card(*, shell: bool = False) -> str:
     text = SHELL_PASSAGE.sub(
         (lambda match: match["body"] + match["gap"]) if shell else "", text
     )
-    return text.format(
-        DEFAULT_GENERATIONS=DEFAULT_GENERATIONS,
-        DEFAULT_SEED=DEFAULT_SEED,
-    )
+    return text.format(DEFAULT_SEED=DEFAULT_SEED)
 
 
 def experience_card() -> str:

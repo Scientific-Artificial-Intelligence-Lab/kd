@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import kd
 from kd import PDEDataset, TabularDataset
@@ -11,6 +12,7 @@ from kd.data import savgol_smooth
 from kd.models import DLGA_NN_1, FieldRecipe
 from kdui.models import (
     FieldSlice,
+    FitRequest,
     LowpassSmoothing,
     NetworkSmoothing,
     Preprocessing,
@@ -20,8 +22,11 @@ from kdui.models import (
     SliceSpec,
     SpectrumCurve,
 )
-from kdui.ops.inspect import load_dataset, sample_field
+from kdui.ops.inspect import load_before_noise, load_dataset, sample_field
 from kdui.settings import Workspace
+
+if TYPE_CHECKING:
+    from kd.search import RunRecord
 
 _View = Callable[["PDEDataset | TabularDataset", SliceSpec, str], FieldSlice]
 
@@ -50,6 +55,35 @@ def apply_preprocessing(
     ).dataset
 
 
+def after_savgol(
+    dataset: PDEDataset | TabularDataset, request: FitRequest
+) -> PDEDataset | TabularDataset:
+    window = cast(int, request.params.get("savgol_window", 0))
+    if window == 0:
+        return dataset
+    assert isinstance(dataset, PDEDataset)
+    return savgol_smooth(dataset, window)
+
+
+def searched_copy(
+    dataset: PDEDataset | TabularDataset, record: RunRecord
+) -> PDEDataset | TabularDataset:
+    recorded = record.run_spec.config.get("denoise")
+    if recorded is None:
+        return dataset
+    assert isinstance(dataset, PDEDataset)
+
+    named = replace(dataset, name=record.evidence.dataset_name)
+    found = kd.compute_dataset_fingerprint(named)
+    if found != record.evidence.dataset_cache_fingerprint:
+        raise ValueError(
+            "the run searched a denoised copy of other data than the dataset "
+            f"holds now: recorded {record.evidence.dataset_cache_fingerprint}, "
+            f"now {found}"
+        )
+    return kd.denoise(dataset, recorded=recorded).dataset
+
+
 def _recipe(smoothing: NetworkSmoothing) -> FieldRecipe:
     if smoothing.recipe is None:
         return DLGA_NN_1
@@ -62,9 +96,9 @@ def preview_preprocessing(request: PreprocessPreviewCall) -> PreprocessPreview:
     body = request.request
     region = body.region
     warnings: list[str] = []
-    before = load_dataset(
-        Workspace(Path(request.workspace)), body.dataset_id, with_reference=False
-    )
+    workspace = Workspace(Path(request.workspace))
+    before = load_dataset(workspace, body.dataset_id, with_reference=False)
+    clean = load_before_noise(workspace, body.dataset_id)
     after = _smoothed(before, body, warnings)
 
     def view(
@@ -97,6 +131,11 @@ def preview_preprocessing(request: PreprocessPreviewCall) -> PreprocessPreview:
             if lhs_ok and after is not None
             else None
         ),
+        lhs_reference=(
+            _lhs_view(clean, region, body.derivatives, view)
+            if lhs_ok and clean is not None
+            else None
+        ),
         warnings=warnings,
     )
 
@@ -111,8 +150,6 @@ def _smoothed(
             "The network smoothing trains a network inside the run; it has no preview."
         )
         return None
-    if body.preprocessing.smoothing is None and body.savgol_window == 0:
-        return None
     smoothed = apply_preprocessing(dataset, body.preprocessing)
     if body.savgol_window > 0:
         if not isinstance(smoothed, PDEDataset):
@@ -121,7 +158,14 @@ def _smoothed(
                 "this dataset is a table."
             )
         smoothed = savgol_smooth(smoothed, body.savgol_window)
-    return smoothed
+    if (
+        body.denoise
+        and body.derivatives == "finite_diff"
+        and isinstance(smoothed, PDEDataset)
+        and smoothed.topology is kd.DataTopology.GRID
+    ):
+        smoothed = kd.denoise(smoothed).dataset
+    return None if smoothed is dataset else smoothed
 
 
 def _lhs_previewable(

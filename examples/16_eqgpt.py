@@ -8,16 +8,13 @@ into the same one-line API as every other packaged engine.
 
 Burgers: u_t + u * u_x - 0.1 * u_xx = 0 (i.e., u_t = -u * u_x + 0.1 * u_xx)
 
-Unlike the other algorithms, EqGPT needs TWO things a bare install lacks:
-
-1. A per-problem ``sparsity_alpha`` (decision D5: there is no universal
-   default). ``EqGPTConfig.burgers_preset()`` pins the probe-verified 0.02.
-2. The pretrained GPT weights (``PDEGPT_wave_breaking.pt``) from the EqGPT
-   authors. They are too large for the wheel, so the first run downloads them
-   (151.7 MB) from the KD Hub mirror into the Hugging Face cache; a local
-   copy under ``$KD_EQGPT_ASSET_DIR/gpt_model/`` is used instead when that
-   variable is set. This script resolves them BEFORE fitting and exits with
-   the reason if neither route works.
+Unlike the other algorithms, EqGPT needs something a bare install lacks: the
+pretrained GPT weights (``PDEGPT_wave_breaking.pt``) from the EqGPT authors.
+They are too large for the wheel, so the first run downloads them (151.7 MB)
+from the KD Hub mirror into the Hugging Face cache; a local copy under
+``$KD_EQGPT_ASSET_DIR/gpt_model/`` is used instead when that variable is set.
+This script resolves them BEFORE fitting and exits with the reason if neither
+route works.
 
 Run: python examples/16_eqgpt.py
 """
@@ -25,7 +22,6 @@ Run: python examples/16_eqgpt.py
 import sys
 
 import kd
-from kd import EqGPTConfig
 from kd.search.eqgpt import ASSET_ENV_VAR, resolve_asset_path
 
 # 0. Resolve the pretrained weights before fitting, with the SAME resolution
@@ -48,14 +44,10 @@ print(f"Using pretrained EqGPT weights: {weights_path}")
 dataset = kd.generate_burgers_data(nx=256, nt=101, nu=0.1, seed=42)
 print(f"Ground truth: {dataset.ground_truth}")
 
-# 2. Configure the model. ``algorithm="eqgpt"`` selects the GPT-proposer plugin;
-# ``config=`` is MANDATORY (D5: sparsity_alpha has no facade default). The
-# Burgers preset pins the probe-verified sparsity_alpha=0.02.
-model = kd.Model(
-    algorithm="eqgpt",
-    generations=3,
-    config=EqGPTConfig.burgers_preset(),
-)
+# 2. Configure the model. ``algorithm="eqgpt"`` selects the GPT-proposer plugin.
+# The reward penalizes the number of terms with the weight ``sparsity_alpha``.
+# Pass a smaller one than the default when a small term of the law is missing.
+model = kd.Model(algorithm="eqgpt", generations=3)
 
 # 3. Fit. Progress prints to stdout because verbose=True (default).
 model.fit(dataset)

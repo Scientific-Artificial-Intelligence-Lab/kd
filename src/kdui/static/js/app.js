@@ -2,7 +2,7 @@
 // run tray shown on every page. Pages are modules with mount(container,
 // params) and unmount(); see README.md for the contract and the routes.
 
-import { ApiError, JOBS_CHANGED, SYSTEM_READ, TERMINAL_STATES, get, openSession, pollEvery, post, store } from "./api.js";
+import { ApiError, JOBS_CHANGED, JOBS_READ, SYSTEM_READ, TERMINAL_STATES, get, openSession, pollEvery, post, store } from "./api.js";
 import {
   elapsedSeconds,
   errorState,
@@ -294,6 +294,7 @@ async function refreshTray() {
     tray.jobs = jobList.jobs;
     tray.error = null;
     window.dispatchEvent(new CustomEvent(SYSTEM_READ, { detail: system }));
+    window.dispatchEvent(new CustomEvent(JOBS_READ, { detail: tray.jobs }));
     if (tray.jobs.some((j) => j.dataset_id && !labels.has(j.dataset_id))) await refreshLabels();
   } catch (err) {
     tray.error = err.message;

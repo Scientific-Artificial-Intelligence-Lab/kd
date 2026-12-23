@@ -250,7 +250,7 @@ def _member(term: str, dataset: PDEDataset, spatial_axis: str) -> WeakTerm | Non
     except (SyntaxError, ValueError):
         return None
     field = dataset.lhs_field
-    if isinstance(node, ast.Name) and node.id == UNITY_TOKEN:
+    if ast.unparse(node) in (UNITY_TOKEN, "1"):
         return WeakTerm("power", 0)
     order = _derivative_order(node, dataset, spatial_axis)
     if order is not None:

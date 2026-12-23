@@ -200,6 +200,11 @@ API_GUESS_FAIL = re.compile(
 
 
 
+
+
+
+
+
 CEILING = {
     "allen-cahn": 0.00011837,
     "burgers": 1.118e-05,
@@ -207,7 +212,7 @@ CEILING = {
     "chafee-infante": 0.00025261,
     "convection-diffusion": 0.00831944,
     "eq-6-2-12": 0.04785,
-    "kdv": 0.00123165,
+    "kdv": 3.336e-06,
     "klein-gordon": 1.99e-06,
     "llm4ed-fisher": 5.549e-05,
     "llm4ed-fisher-nonlinear": 1.407e-05,
@@ -216,6 +221,7 @@ CEILING = {
     "pde-divide": 0.00206,
     "wave": 0.07653936,
 }
+
 
 
 

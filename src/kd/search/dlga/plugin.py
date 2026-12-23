@@ -809,7 +809,7 @@ class DLGAPlugin:
 
 
     def list_plots(self) -> list[PlotInfo]:
-        return _viz_helpers.list_plot_infos()
+        return _viz_helpers.list_plot_infos(self._recorder)
 
     def render_plot(self, name: str, ax: Axes) -> list[str]:
         return _viz_helpers.render(name, ax, self._recorder)

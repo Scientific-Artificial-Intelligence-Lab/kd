@@ -9,6 +9,7 @@ from kd.core.linear_solve._helpers import (
     SOLVE_DTYPE,
     compute_condition_number,
     r2_score,
+    refuse_non_finite,
     upcast_for_solve,
 )
 from kd.core.linear_solve.base import SolveResult, SparseSolver
@@ -140,15 +141,7 @@ class STRidgeSolver(SparseSolver):
                 "Cast to same dtype before solving to avoid precision loss."
             )
 
-        if torch.isnan(theta).any():
-            raise ValueError("theta contains NaN values")
-        if torch.isnan(y).any():
-            raise ValueError("y contains NaN values")
-
-        if torch.isinf(theta).any():
-            raise ValueError("theta contains Inf values")
-        if torch.isinf(y).any():
-            raise ValueError("y contains Inf values")
+        refuse_non_finite(theta, y)
 
         y_1d = y.squeeze(-1) if y.dim() == 2 else y
         if y.dim() == 2 and y.shape[1] != 1:

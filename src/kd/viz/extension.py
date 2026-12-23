@@ -17,6 +17,7 @@ class PlotInfo:
     title: str
     description: str = ""
     projection: str | None = None
+    has_data: bool = True
 
 
 @runtime_checkable

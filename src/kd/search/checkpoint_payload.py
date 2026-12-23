@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from kd.core.platform.sketch_compile import SKETCH_CONFIG_KEY
+from kd.data.denoising import DENOISE_CONFIG_KEY
 from kd.search.registry import algorithm_execution_identity
 from kd.search.resume_policy import config_artifact_overlay
 from kd.search.run_spec import (
@@ -57,10 +58,13 @@ def build_checkpoint_payload(
     *,
     task: DiscoveryTask | None = None,
     dataset_fingerprint: str | None = None,
+    denoising: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     config_snapshot = _config_snapshot(algorithm)
     if task is not None and config_snapshot is not None:
         config_snapshot[SKETCH_CONFIG_KEY] = canonicalize_config(task.payload)
+    if denoising is not None and config_snapshot is not None:
+        config_snapshot[DENOISE_CONFIG_KEY] = canonicalize_config(dict(denoising))
     return {
         "version": CHECKPOINT_VERSION,
         "iteration": iteration,

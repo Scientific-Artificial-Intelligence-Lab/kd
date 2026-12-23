@@ -37,7 +37,7 @@ assert set(_MIN_POINTS_FOR_ORDER) == set(range(1, MAX_SUPPORTED_ORDER + 1))
 
 
 _STENCIL_REACH: dict[int, dict[int, int]] = {
-    4: {1: 2, 2: 2, 3: 2},
+    4: {1: 2, 2: 2, 3: 4},
     2: {1: 1, 2: 1, 3: 2},
 }
 assert all(
@@ -245,6 +245,10 @@ def central_diff(
         )
     _check_accuracy(accuracy)
 
+    if order == 3:
+        second = central_diff(f, dx, axis, 2, is_periodic, accuracy=accuracy)
+        return central_diff(second, dx, axis, 1, is_periodic, accuracy=accuracy)
+
 
     f_moved = f.movedim(axis, 0)
 
@@ -274,7 +278,7 @@ def central_diff(
         result_moved[0] = (f_moved[1] - f_moved[0]) / dx
         result_moved[-1] = (f_moved[-1] - f_moved[-2]) / dx
 
-    elif order == 2:
+    else:
 
 
         result_moved[2:-2] = (
@@ -300,33 +304,6 @@ def central_diff(
             2 * f_moved[-1] - 5 * f_moved[-2] + 4 * f_moved[-3] - f_moved[-4]
         ) / (dx**2)
 
-    elif order == 3:
-
-
-
-        result_moved[2:-2] = (
-            f_moved[4:] - 2 * f_moved[3:-1] + 2 * f_moved[1:-3] - f_moved[:-4]
-        ) / (2 * dx**3)
-
-
-
-
-        result_moved[0] = (
-            -f_moved[0] + 3 * f_moved[1] - 3 * f_moved[2] + f_moved[3]
-        ) / (dx**3)
-        result_moved[1] = (
-            -f_moved[1] + 3 * f_moved[2] - 3 * f_moved[3] + f_moved[4]
-        ) / (dx**3)
-
-
-
-        result_moved[-1] = (
-            f_moved[-1] - 3 * f_moved[-2] + 3 * f_moved[-3] - f_moved[-4]
-        ) / (dx**3)
-        result_moved[-2] = (
-            f_moved[-2] - 3 * f_moved[-3] + 3 * f_moved[-4] - f_moved[-5]
-        ) / (dx**3)
-
 
     return result_moved.movedim(0, axis)
 
@@ -344,7 +321,7 @@ def _central_diff_periodic(
         result = (
             -f_padded[4:] + 8 * f_padded[3:-1] - 8 * f_padded[1:-3] + f_padded[:-4]
         ) / (12 * dx)
-    elif order == 2:
+    else:
         result = (
             -f_padded[4:]
             + 16 * f_padded[3:-1]
@@ -352,10 +329,6 @@ def _central_diff_periodic(
             + 16 * f_padded[1:-3]
             - f_padded[:-4]
         ) / (12 * dx**2)
-    else:
-        result = (
-            f_padded[4:] - 2 * f_padded[3:-1] + 2 * f_padded[1:-3] - f_padded[:-4]
-        ) / (2 * dx**3)
 
     return result
 
@@ -370,9 +343,6 @@ def _check_accuracy(accuracy: int) -> None:
 def _central_diff_second_order(
     u: torch.Tensor, dx: float, order: int, is_periodic: bool
 ) -> torch.Tensor:
-    if order == 3:
-        second = _central_diff_second_order(u, dx, 2, is_periodic)
-        return _central_diff_second_order(second, dx, 1, is_periodic)
     if is_periodic:
         left = torch.roll(u, 1, 0)
         right = torch.roll(u, -1, 0)

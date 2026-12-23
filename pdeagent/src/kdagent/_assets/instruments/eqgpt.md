@@ -27,8 +27,9 @@ represent its spatial axes. These gates act before fitting.
 
 For a steady problem on scattered `(x, y)` coordinates, configure `steady`,
 `steady_activation` and `start_words=["S"]` together. This mode trains its own
-surrogate before search. `sparsity_alpha` is required because the appropriate
-penalty depends on the problem; the packaged presets supply explicit values.
+surrogate before search. `sparsity_alpha` has no default in this mode; the
+published cases use 1.0. `EqGPTConfig.steady_preset` also sets the scoring region
+of the dataset it is named after and is for that dataset only.
 Boundary deletion (`steady_boundary_delete_num`) counts cells on a grid that by
 default consists of the distinct coordinate values in the data, so a grid row
 or column without data points is missing from it. `steady_boundary_grid` gives
@@ -50,7 +51,9 @@ centered R² with a penalty on the column count. Each epoch merges candidates
 into a reward-deduplicated elite pool of at most `top_k` entries. The size
 of its first fill is retained for the rest of the run. It then fine-tunes on that
 pool with Adam at `finetune_lr` for `finetune_steps` steps. One epoch is one KD
-iteration, controlled by `generations`.
+iteration, controlled by `generations`. On the bundled data with one spatial axis,
+a default grid search takes 7 to 9 minutes with 4 CPU threads, 11 to 23 minutes
+with one, and less than 2 GB of memory.
 
 ## Result interpretation
 
@@ -62,6 +65,13 @@ gate, while a negative reward is a fitted relation worse than predicting the
 mean. Candidates that fail execution or matrix construction can be discarded
 before reaching the pool; no candidate is an invalid result.
 
+`sparsity_alpha` decides how much a further term has to improve the fit. For a
+small `sparsity_alpha` and an R² near 1, a second right-hand-side term raises the
+reward only if it raises R² by about 0.18 times `sparsity_alpha`, and a third by
+about 0.12 times. On a grid the parameter has a default. Lower it when a small term
+of the law is missing from the equation, and raise it when the equation carries
+extra terms with small coefficients.
+
 `model.best_expr_` lists structural terms without fitted coefficients.
 `model.result_.equation` carries the native fitted coefficients aligned with
 those terms. Evolution-mode final coefficients and NMSE are evaluated on the
@@ -72,9 +82,12 @@ than the vocabulary's `ux`, `uxx`, `u^2`, `(uux)x` and `(uux)xx`.
 
 The per-epoch record includes pool reward statistics and fine-tuning loss.
 A low reward warrants checking whether the required atoms and combinations
-are expressible before increasing the sample budget. Because the prior was
-trained on named textbook equations, a familiar law can be proposed from that
-prior as well as selected by its fit to data.
+are expressible before increasing the sample budget. On clean grid data, with
+the default `sparsity_alpha`, a search that has found the law ends with a
+reward above 0.99; a lower one, such as 0.85, means that the law has not been
+found, and more `generations` can help. Because the prior was trained on named
+textbook equations, a familiar law can be proposed from that prior as well as
+selected by its fit to data.
 
 ## Python setup
 

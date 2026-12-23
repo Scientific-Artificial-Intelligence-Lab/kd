@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import ast
-import copy
 import re
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from types import CodeType
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -50,35 +49,41 @@ class _ParsedExpression:
     tree: ast.Expression
     depth: int
     has_open_form_diff: bool
-    compiled: CodeType
-    literals: tuple[tuple[str, Any], ...]
+
+    @cached_property
+    def program(self) -> tuple[CodeType, tuple[tuple[str, Any], ...]]:
+        rewriter = _CallLiteralRewriter()
+        fast_tree = cast(ast.Expression, rewriter.rewrite(self.tree, in_call=False))
+        return compile(fast_tree, "<expr>", "eval"), tuple(rewriter.literals)
 
 
-class _CallLiteralRewriter(ast.NodeTransformer):
+class _CallLiteralRewriter:
 
     def __init__(self) -> None:
         self.literals: list[tuple[str, Any]] = []
-        self._call_depth = 0
 
-    def visit_Call(self, node: ast.Call) -> ast.Call:
-        self._call_depth += 1
-        self.generic_visit(node)
-        self._call_depth -= 1
-        return node
-
-    def visit_BinOp(self, node: ast.BinOp) -> ast.BinOp:
-        node.left = self.visit(node.left)
-        if isinstance(node.op, ast.Pow):
-            outer_depth, self._call_depth = self._call_depth, 0
-            node.right = self.visit(node.right)
-            self._call_depth = outer_depth
-        else:
-            node.right = self.visit(node.right)
-        return node
-
-    def visit_Constant(self, node: ast.Constant) -> ast.expr:
-        if self._call_depth == 0:
+    def rewrite(self, node: ast.AST, *, in_call: bool) -> ast.AST:
+        if isinstance(node, ast.Name):
             return node
+        if isinstance(node, ast.Constant):
+            return self._placeholder(node) if in_call else node
+        in_call = in_call or isinstance(node, ast.Call)
+        is_power = isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow)
+        fields: dict[str, Any] = {}
+        for name, value in ast.iter_fields(node):
+            child_in_call = in_call and not (is_power and name == "right")
+            if isinstance(value, ast.AST):
+                value = self.rewrite(value, in_call=child_in_call)
+            elif isinstance(value, list):
+
+                value = [
+                    item if item is None else self.rewrite(item, in_call=child_in_call)
+                    for item in value
+                ]
+            fields[name] = value
+        return ast.copy_location(type(node)(**fields), node)
+
+    def _placeholder(self, node: ast.Constant) -> ast.Name:
         name = f"__kd_literal_{len(self.literals)}__"
         self.literals.append((name, node.value))
         return ast.copy_location(ast.Name(id=name, ctx=ast.Load()), node)
@@ -90,14 +95,9 @@ def _parse_expression(code: str) -> _ParsedExpression:
         tree = ast.parse(code, mode="eval")
     except SyntaxError as e:
         raise ValueError(f"Syntax error in expression: {e}") from e
-    rewriter = _CallLiteralRewriter()
-    fast_tree = ast.fix_missing_locations(rewriter.visit(copy.deepcopy(tree)))
+    depth, has_open_form_diff = _measure(tree)
     return _ParsedExpression(
-        tree=tree,
-        depth=_get_ast_depth(tree.body),
-        has_open_form_diff=_tree_has_open_form_diff(tree),
-        compiled=compile(fast_tree, "<expr>", "eval"),
-        literals=tuple(rewriter.literals),
+        tree=tree, depth=depth, has_open_form_diff=has_open_form_diff
     )
 
 
@@ -167,7 +167,8 @@ class PythonExecutor:
 
         eval_ctx: dict[str, Any] = {"__builtins__": {}}
         eval_ctx.update(self._registry.get_context())
-        for name, literal in parsed.literals:
+        code, literals = parsed.program
+        for name, literal in literals:
             eval_ctx[name] = torch.tensor(
                 literal, dtype=_LITERAL_DTYPE, device=context.device
             )
@@ -186,7 +187,7 @@ class PythonExecutor:
 
 
         try:
-            result = eval(parsed.compiled, {"__builtins__": {}}, eval_ctx)
+            result = eval(code, {"__builtins__": {}}, eval_ctx)
         except NameError as e:
 
 
@@ -572,20 +573,22 @@ def _context_fields_missing(context: ExecutionContext) -> bool:
     return context.dataset.fields is None
 
 
-def _get_ast_depth(node: ast.AST) -> int:
+def _measure(tree: ast.Expression) -> tuple[int, bool]:
     max_depth = 0
-
-    stack: list[tuple[ast.AST, int]] = [(node, 1)]
-
+    full_path = False
+    stack: list[tuple[ast.AST, int]] = [(tree.body, 1)]
     while stack:
-        current, depth = stack.pop()
+        node, depth = stack.pop()
+        if isinstance(node, ast.Name):
+            depth += 1
+        elif not isinstance(node, ast.Constant):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                name = node.func.id
+                if _is_special_operator(name) or _is_diff_operator(name):
+                    full_path = True
+            stack.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
         max_depth = max(max_depth, depth)
-
-
-        for child in ast.iter_child_nodes(current):
-            stack.append((child, depth + 1))
-
-    return max_depth
+    return max_depth, full_path
 
 
 def _is_diff_operator(name: str) -> bool:
@@ -620,18 +623,3 @@ def has_open_form_diff(code: str) -> bool:
         raise ValueError("Expression cannot be empty")
 
     return _parse_expression(code).has_open_form_diff
-
-
-def _tree_has_open_form_diff(tree: ast.Expression) -> bool:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            func_name = node.func.id
-            if _is_special_operator(func_name):
-                return True
-
-
-
-            if _is_diff_operator(func_name):
-                return True
-
-    return False

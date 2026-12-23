@@ -52,7 +52,9 @@ def ancestors(
 
 
     arity_matrix = arity_array[action_matrix]
-    in_ancestor = np.isin(action_matrix, watched_tokens)
+    is_watched = np.zeros(arity_array.shape[0], dtype=np.bool_)
+    is_watched[watched_tokens] = True
+    in_ancestor = is_watched[action_matrix]
 
 
 

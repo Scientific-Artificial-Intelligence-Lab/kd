@@ -184,11 +184,18 @@ def _law_text(law: dict[str, Any] | None) -> str:
     coefficients = law.get("coefficients")
     if coefficients is None or None in coefficients:
         terms = ",\\ ".join(
-            sympy.latex(format_pde([term], [1.0]).rhs) for term in law["support"]
+            sympy.latex(
+                format_pde(
+                    [term], [1.0], lhs=label, as_computed=True, merge_orders=False
+                ).rhs
+            )
+            for term in law["support"]
         )
         lhs = sympy.latex(sympy.Symbol(label))
         return f"${lhs}$ on ${terms}$ (coefficients not all known)"
-    equation = format_pde(law["support"], coefficients, lhs=label, sig_figs=3)
+    equation = format_pde(
+        law["support"], coefficients, lhs=label, sig_figs=3, as_computed=True
+    )
     return f"${equation.latex}$"
 
 

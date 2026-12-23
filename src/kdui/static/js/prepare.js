@@ -1,13 +1,15 @@
-// Prepare page (design 2.3, mockup prepare.html): the derivative method, which
-// only preselects modes on the Search page because kd ties the provider to the
-// mode, and the smoothing (none, Savitzky-Golay window, low-pass, network).
+// Prepare page (design 2.3, mockup prepare.html): the derivative method and the
+// smoothing (kd's automatic denoising, none, Savitzky-Golay window, low-pass, network). They are stage 1 of
+// the workflow on the Search page, which edits the same form (workflow.js). kd
+// ties the derivative provider to the mode, so the choice selects modes there.
 // The noise estimate, the low-pass spectrum and the before and after views of
 // the field and of its left-hand-side derivative are the answer of
 // POST /preprocess-preview; the page draws them and computes nothing.
-// The choices are written to store key "preprocessing" on every change.
+// The form is stored on every change.
 
 import { get, post, store } from "./api.js";
-import { button, emptyState, errorState, fmtNumber, h, href, kv, linkButton, loadingState, pageHead, panel, table, tabs, warningBlock } from "./ui.js";
+import { button, emptyState, errorState, fmtNumber, h, href, kv, linkButton, loadingState, methodName, pageHead, panel, table, tabs, warningBlock, wholeNumberInput } from "./ui.js";
+import { denoiseOf, lowpassAxes, preparedForm, preprocessingOf, runDenoises, saveForm, savgolOf, smoothingRefusals } from "./workflow.js";
 import { renderTex } from "./math.js";
 import { disposeWithin, fieldPlot, linePlot } from "./plots.js";
 
@@ -17,7 +19,7 @@ const KIND_TEXT = {
   finite_diff: "Stencils on the grid. Nothing is trained.",
   autograd: "Trains a network on the field first, then differentiates it. Uses the GPU when one is found. Each mode has its own training settings on the Search page.",
 };
-const KIND_LABEL = { finite_diff: "finite differences", autograd: "autograd", both: "both" };
+const KIND_LABEL = { finite_diff: "finite differences", autograd: "network surrogate + autograd" };
 
 let page = null;
 
@@ -55,7 +57,7 @@ export async function mount(container, params) {
   const label = stored && stored.dataset_id === datasetId ? stored.label : preview.report.name;
   page = createState(datasetId, label, preview, caps.snapshot);
   build(container, page);
-  saveChoices(page);
+  saveForm(datasetId, page.form);
   requestPreview(page);
 }
 
@@ -71,18 +73,6 @@ export function unmount() {
 
 function createState(datasetId, label, preview, snapshot) {
   const report = preview.report;
-  const saved = store.get("preprocessing");
-  const form = saved && saved.dataset_id === datasetId && saved.form ? saved.form : null;
-  const lowpassAxes = (report.axes || []).filter((a) => a.name !== report.lhs_axis);
-  const defaults = {
-    kind: "none",
-    derivatives: "finite_diff",
-    savgol: 0,
-    modes: Object.fromEntries(lowpassAxes.map((a) => [a.name, a.n])),
-    timeWindow: 0,
-    seed: 0,
-    alsoRaw: false,
-  };
   return {
     alive: true,
     datasetId,
@@ -90,8 +80,8 @@ function createState(datasetId, label, preview, snapshot) {
     preview,
     report,
     snapshot,
-    lowpassAxes,
-    form: { ...defaults, ...(form || {}), modes: { ...defaults.modes, ...((form && form.modes) || {}) } },
+    lowpassAxes: lowpassAxes(report),
+    form: preparedForm(datasetId, report),
     tab: "loaded",
     seq: 0,
     result: null,
@@ -104,15 +94,6 @@ function createState(datasetId, label, preview, snapshot) {
   };
 }
 
-/** The Preprocessing model of a fit request for the current form. */
-function preprocessingOf(form) {
-  if (form.kind === "lowpass") return { smoothing: { method: "lowpass", modes: { ...form.modes }, time_window: form.timeWindow } };
-  if (form.kind === "network") return { smoothing: { method: "network", seed: form.seed } };
-  return { smoothing: null };
-}
-
-const savgolOf = (form) => (form.kind === "savgol" ? form.savgol : 0);
-
 /** Accepted modes of this dataset with their provider kind (from the capability snapshot). */
 function acceptedModes(st) {
   const kinds = new Map();
@@ -124,31 +105,13 @@ function acceptedModes(st) {
     .map((a) => ({ algorithm: a.algorithm, mode: a.mode, kind: kinds.get(`${a.algorithm}/${a.mode}`) || "unknown" }));
 }
 
-function preselected(st) {
-  const wanted = st.form.derivatives;
-  return acceptedModes(st).filter((m) => wanted === "both" ? m.kind === "finite_diff" || m.kind === "autograd" : m.kind === wanted);
-}
-
-/** Store key "preprocessing", read by the Search page. */
-function saveChoices(st) {
-  store.set("preprocessing", {
-    dataset_id: st.datasetId,
-    preprocessing: preprocessingOf(st.form),
-    savgol_window: savgolOf(st.form),
-    derivatives: st.form.derivatives,
-    also_raw: st.form.kind !== "none" && st.form.alsoRaw,
-    modes: preselected(st).map(({ algorithm, mode }) => ({ algorithm, mode })),
-    form: st.form,
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Requests
 
 function previewBody(st, derivatives) {
   const field = st.report.lhs_field || (st.preview.slices[0] && st.preview.slices[0].field);
   const region = st.preview.slices.find((s) => s.field === field) || st.preview.slices[0];
-  return { dataset_id: st.datasetId, preprocessing: preprocessingOf(st.form), savgol_window: savgolOf(st.form), derivatives, region };
+  return { dataset_id: st.datasetId, preprocessing: preprocessingOf(st.form), savgol_window: savgolOf(st.form), denoise: runDenoises(denoiseOf(st.form), st.form.derivatives), derivatives, region };
 }
 
 async function requestPreview(st) {
@@ -157,6 +120,7 @@ async function requestPreview(st) {
   st.previewAbort = ctl;
   const seq = ++st.seq;
   st.loading = true;
+  renderSummary(st);
   if (st.resultError) st.resultError = null;
   if (st.result) renderStatus(st);
   else renderPreviewParts(st);
@@ -170,6 +134,7 @@ async function requestPreview(st) {
     st.resultError = err;
   }
   st.loading = false;
+  renderSummary(st);
   renderPreviewParts(st);
 }
 
@@ -192,7 +157,7 @@ async function requestAutograd(st) {
 
 /** A form change: save it, redraw what depends on it, and ask for a new preview. */
 function changed(st, { preview = true } = {}) {
-  saveChoices(st);
+  saveForm(st.datasetId, st.form);
   renderDerivatives(st);
   renderSummary(st);
   syncSmoothing(st);
@@ -267,27 +232,26 @@ function renderDerivatives(st) {
   const accepted = acceptedModes(st);
   const kinds = [...new Set(accepted.map((m) => m.kind))].sort((a, b) => (KIND_TEXT[b] ? 1 : 0) - (KIND_TEXT[a] ? 1 : 0));
   const wanted = st.form.derivatives;
-  const isPre = (kind) => (wanted === "both" ? kind === "finite_diff" || kind === "autograd" : kind === wanted);
   const seg = h(
     "div",
-    { class: "seg", role: "radiogroup", "aria-label": "Preselect modes", style: "margin-bottom:.8rem" },
-    ["finite_diff", "autograd", "both"].map((choice) =>
-      h("button", { type: "button", "aria-pressed": String(choice === wanted), onClick: () => { st.form.derivatives = choice; changed(st, { preview: false }); } }, KIND_LABEL[choice]),
+    { class: "seg", role: "radiogroup", "aria-label": "Derivative method", style: "margin-bottom:.8rem" },
+    Object.keys(KIND_LABEL).map((choice) =>
+      h("button", { type: "button", "aria-pressed": String(choice === wanted), onClick: () => { st.form.derivatives = choice; changed(st, { preview: st.form.kind === "auto" }); } }, KIND_LABEL[choice]),
     ),
   );
   const rows = kinds.map((kind) => ({ kind, modes: accepted.filter((m) => m.kind === kind) }));
   const refused = st.preview.applicability.filter((a) => !a.accepts).length;
   st.nodes.deriv.replaceChildren(
-    h("p", { class: "note", style: "margin:0 0 .7rem" }, "In KD the derivative provider belongs to the mode: each mode declares one, and a mode owned by a plugin refuses another. The choice here preselects modes on the Search page."),
+    h("p", { class: "note", style: "margin:0 0 .7rem" }, "In KD the derivative provider belongs to the mode: each mode declares one, and a mode owned by a plugin refuses another. The choice here is stage 1 of the workflow on the Search page, where each chosen method runs in its mode for these derivatives."),
     seg,
     table(
       [
         { label: "Provider", render: (r) => h("code", null, r.kind) },
-        { label: `Modes that accept ${st.label}`, render: (r) => h("span", { class: "mono", style: "font-size:.84rem" }, r.modes.map((m) => `${m.algorithm} ${m.mode}`).join(", ")) },
+        { label: `Modes that accept ${st.label}`, render: (r) => h("span", { class: "mono", style: "font-size:.84rem" }, r.modes.map((m) => `${methodName(m.algorithm)} ${m.mode}`).join(", ")) },
         { label: "What it does", render: (r) => KIND_TEXT[r.kind] || "Declared by the mode." },
       ],
       rows,
-      { className: "modes", rowClass: (r) => (isPre(r.kind) ? "pre" : null), empty: "No mode accepts this dataset." },
+      { className: "modes", rowClass: (r) => (r.kind === wanted ? "pre" : null), empty: "No mode accepts this dataset." },
     ),
     refused
       ? h("p", { class: "note", style: "margin:.5rem 0 0" }, `${refused} other modes do not accept ${st.label}; `, h("a", { href: href("data", st.datasetId) }, "the Data page"), " gives KD's reasons.")
@@ -297,31 +261,6 @@ function renderDerivatives(st) {
 
 // ---------------------------------------------------------------------------
 // Smoothing
-
-function smoothingRefusals(st) {
-  const r = st.report;
-  const grid = r.topology === "grid";
-  const fields = (r.fields || []).length;
-  return {
-    lowpass: grid ? null : `kd.lowpass_smooth takes grid data only; ${st.label} is ${r.topology} data.`,
-    network: !grid ? `kd.network_smooth takes grid data only; ${st.label} is ${r.topology} data.` : fields > 1 ? `kd.network_smooth takes a single field; ${st.label} has ${fields}.` : null,
-  };
-}
-
-function intInput(value, onValue, label) {
-  const input = h("input", { type: "number", class: "num", step: "1", value: String(value), "aria-label": label });
-  input.addEventListener("change", () => {
-    const v = Number(input.value);
-    if (!Number.isInteger(v)) {
-      input.setCustomValidity("Enter a whole number.");
-      input.reportValidity();
-      return;
-    }
-    input.setCustomValidity("");
-    onValue(v);
-  });
-  return input;
-}
 
 function option(st, kind, nameNodes, what, knobs, refusal) {
   const radio = h("input", { type: "radio", name: "kd-smoothing", value: kind, "aria-label": kind, disabled: Boolean(refusal) });
@@ -336,22 +275,23 @@ function option(st, kind, nameNodes, what, knobs, refusal) {
 
 function buildSmoothing(st) {
   const f = st.form;
-  const refusals = smoothingRefusals(st);
+  const refusals = smoothingRefusals(st.report, st.label);
   const lowAxes = st.lowpassAxes;
-  const modeKnobs = lowAxes.map((a) => h("label", null, `modes along ${a.name} `, intInput(f.modes[a.name], (v) => { f.modes[a.name] = v; changed(st, { preview: f.kind === "lowpass" }); }, `modes along ${a.name}`), ` of ${a.n}`));
+  const modeKnobs = lowAxes.map((a) => h("label", null, `modes along ${a.name} `, wholeNumberInput(f.modes[a.name], (v) => { f.modes[a.name] = v; changed(st, { preview: f.kind === "lowpass" }); }, `modes along ${a.name}`), ` of ${a.n}`));
   const spectralText = lowAxes.map((a) => `${a.name} (${a.periodic ? "real FFT, since it is periodic" : "DCT"})`).join(", ");
   const tAxis = st.report.lhs_axis || "t";
   const list = h(
     "ul",
     { class: "opts", role: "radiogroup", "aria-label": "Smoothing" },
-    option(st, "none", "None", "The search reads the field as loaded.", null, null),
-    option(st, "savgol", ["Savitzky-Golay window ", h("code", null, "savgol_window")], "A run parameter every algorithm accepts; 0 turns it off.", h("label", null, "window ", intInput(f.savgol, (v) => { f.savgol = v; changed(st, { preview: f.kind === "savgol" }); }, "savgol_window")), null),
+    option(st, "auto", ["Automatic ", h("code", null, "kd.denoise")], "Modes that take finite differences search a denoised copy when KD finds noise in the field; a field without noise is read as loaded.", null, null),
+    option(st, "none", "None", "The search reads the field as loaded, noise included.", null, null),
+    option(st, "savgol", ["Savitzky-Golay window ", h("code", null, "savgol_window")], "A run parameter every algorithm accepts; 0 turns it off.", h("label", null, "window ", wholeNumberInput(f.savgol, (v) => { f.savgol = v; changed(st, { preview: f.kind === "savgol" }); }, "savgol_window")), null),
     option(
       st,
       "lowpass",
       ["Low-pass ", h("code", null, "kd.lowpass_smooth")],
       `Keeps the lowest modes along ${spectralText || "each axis but the left-hand-side axis"}; an optional Savitzky-Golay window along ${tAxis}. The spectrum on the right shows what each count leaves out.`,
-      [...modeKnobs, h("label", null, "time_window ", intInput(f.timeWindow, (v) => { f.timeWindow = v; changed(st, { preview: f.kind === "lowpass" }); }, "time_window"))],
+      [...modeKnobs, h("label", null, "time_window ", wholeNumberInput(f.timeWindow, (v) => { f.timeWindow = v; changed(st, { preview: f.kind === "lowpass" }); }, "time_window"))],
       refusals.lowpass,
     ),
     option(
@@ -359,7 +299,7 @@ function buildSmoothing(st) {
       "network",
       ["Network ", h("code", null, "kd.network_smooth")],
       "Trains one field network on every grid point and samples it. Every run trains it again before its search, under the run's own memory cap, so it has no preview on this page.",
-      [h("label", null, "seed ", intInput(f.seed, (v) => { f.seed = v; changed(st, { preview: false }); }, "network seed")), h("span", null, "recipe: KD default field recipe")],
+      [h("label", null, "seed ", wholeNumberInput(f.seed, (v) => { f.seed = v; changed(st, { preview: false }); }, "network seed")), h("span", null, "recipe: KD default field recipe")],
       refusals.network,
     ),
   );
@@ -440,7 +380,7 @@ function renderTarget(st) {
   const box = st.nodes.target;
   disposeWithin(box);
   const f = st.form;
-  const smoothed = f.kind !== "none";
+  const smoothed = f.kind !== "none" && !(f.kind === "auto" && st.result && !st.result.field_after); // no noise, no copy
   if (st.tab === "smoothed" && !smoothed) st.tab = "loaded";
   const strip = tabs(
     [
@@ -484,12 +424,18 @@ function renderField(st) {
     return;
   }
   const r = st.result;
-  const after = r.field_after
-    ? heat(r.field_after)
-    : h("div", { class: "note" }, st.form.kind === "none" ? "No smoothing is chosen; the runs read the field as loaded." : "KD returned no smoothed view for this choice; see the warnings above.");
+  const after = r.field_after ? heat(r.field_after) : h("div", { class: "note" }, unchangedText(st.form));
   box.replaceChildren(
     h("div", { class: "pair" }, h("div", null, h("h4", null, "As loaded"), heat(r.field_before)), h("div", null, h("h4", null, "After the smoothing"), after)),
   );
+}
+
+/** Why there is no view after the smoothing. */
+function unchangedText({ kind, derivatives }) {
+  if (kind === "none") return "No smoothing is chosen; the runs read the field as loaded.";
+  if (kind !== "auto") return "KD returned no smoothed view for this choice; see the warnings above.";
+  if (derivatives === "autograd") return "KD does not denoise before a network surrogate; the runs train it on the field as loaded.";
+  return "KD found no noise to remove; the runs read the field as loaded.";
 }
 
 function renderNoise(st) {
@@ -554,28 +500,28 @@ function smoothingText(st) {
     return `low-pass, ${modes}${f.timeWindow ? `, time_window ${f.timeWindow}` : ""}`;
   }
   if (f.kind === "network") return `network smoothing, seed ${f.seed}, trained in every run`;
-  return "none";
+  if (f.kind === "none") return "none";
+  if (f.derivatives === "autograd") return "none: KD does not denoise before a network surrogate, which is trained on the field as loaded";
+  if (st.loading || !st.result) return "automatic (kd.denoise)";
+  return st.result.field_after ? "automatic (kd.denoise): noise found, removed before the search" : "automatic (kd.denoise): no noise found, the field is read as loaded";
 }
 
 function renderSummary(st) {
   const f = st.form;
   const fp = st.preview.fingerprint;
-  const derivText =
-    f.derivatives === "both" ? "each mode's own provider; finite-difference and autograd modes preselected" : `each mode's own provider; ${f.derivatives === "finite_diff" ? "finite-difference" : "autograd"} modes preselected`;
   st.nodes.summary.replaceChildren(
     kv([
-      ["Derivatives", derivText],
+      ["Derivatives", KIND_LABEL[f.derivatives]],
       ["Smoothing", smoothingText(st)],
       f.kind !== "none" ? ["Data as loaded", f.alsoRaw ? "each run is queued a second time on the data as loaded" : "not queued separately"] : null,
       ["Data", h("span", null, `${st.label} as loaded, fingerprint `, h("span", { class: "mono", style: "font-size:.8rem", title: fp }, `…${fp.slice(-8)}`))],
-      ["Preselected", `${preselected(st).length} modes`],
     ]),
-    h("div", { style: "margin-top:.6rem" }, button("Reset to none", { small: true, onClick: () => resetForm(st) })),
+    h("div", { style: "margin-top:.6rem" }, button("Reset", { small: true, onClick: () => resetForm(st) })),
   );
 }
 
 function resetForm(st) {
-  st.form.kind = "none";
+  st.form.kind = "auto";
   st.form.alsoRaw = false;
   st.form.derivatives = "finite_diff";
   changed(st);

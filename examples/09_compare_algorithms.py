@@ -20,9 +20,8 @@ always-on engines. The sheet has:
   - equations table: every discovered structure re-fit through
     ``kd.evaluate_terms`` (the stateless public entry: one shared
     finite-difference feature set + least squares for everyone) and
-    rendered via the SymPy bridge -- so DISCOVER's algebraically nested
-    form simplifies to its u*u_x equivalent and a spurious term shows up
-    with its ~1e-16 re-fit coefficient in plain sight
+    rendered via the SymPy bridge -- so DISCOVER's ``mul(u, diff_x(u))``
+    prints as u*u_x, and every term shows its re-fit coefficient
   - per-engine normalized search progress (each engine's native score
     mapped to [0, 1] -- AIC vs GA fitness vs RL reward vs NMSE are
     different rulers, so raw values are deliberately never overlaid on
@@ -47,20 +46,17 @@ llm4ed search story (offline replay tape or live backend) see
 
 Burgers: u_t + u * u_x - 0.1 * u_xx = 0 (i.e., u_t = -u*u_x + 0.1*u_xx)
 
-Runtime: ~6-12 min on CPU, engine mix dependent (DLGA trains its NN_1
+Runtime: ~3-6 min on CPU, engine mix dependent (DLGA trains its NN_1
 surrogate; PySR boots a Julia runtime on first use; EqGPT loads a GPT and
-proposes for a few generations; llm4ed's canned path is ~10 s). Budgets
-below are demo-sized -- raise them for a serious recovery attempt (see each
-algorithm's own example).
+proposes for a few generations; llm4ed's canned path is ~10 s). SGA, DISCOVER,
+PySR and PySINDy run with their default settings, DLGA and EqGPT with those of
+examples 08 and 16.
 
-Reproducibility note: SGA/DLGA are seed-deterministic here. PySR's seed
-alone is only WEAKLY reproducible (statistically similar, not
-bit-identical runs -- two demo runs found u*u_x + u_xx vs n3(u)*u_x + u),
-so this example pins it with
-``extra_pysr_kwargs={"deterministic": True, "parallelism": "serial"}``
-(slower; drop it for speed if you don't need a stable story). DISCOVER's
-multithreaded torch path may still drift in the last digits. EqGPT, PySINDy
-(native STLSQ has no RNG), and the canned llm4ed path are deterministic here.
+Reproducibility note: a seed fixes the result of every engine but PySR and, in
+its last digits, DISCOVER on several threads. PySR searches in parallel, and
+two runs with one seed can return different expressions;
+``extra_pysr_kwargs={"deterministic": True, "parallelism": "serial"}`` makes its
+runs identical and slower.
 
 Run: python examples/09_compare_algorithms.py
       open examples/out/09_compare/comparison.svg
@@ -70,7 +66,7 @@ import importlib.util
 from pathlib import Path
 
 import kd
-from kd import DLGAConfig, EqGPTConfig, Llm4edConfig, PySINDyConfig
+from kd import Llm4edConfig
 from kd.evaluate import compare_results
 from kd.llm import LLMRequest, LLMResponse
 from kd.search.eqgpt import resolve_asset_path
@@ -105,54 +101,31 @@ print(f"Ground truth: {dataset.ground_truth}")
 # optional asset and skip gracefully -- their reason lands in ``skipped``
 # (reported below), never a silent drop.
 MODELS: dict[str, kd.Model] = {
-    "SGA": kd.Model(algorithm="sga", generations=30, population=15, seed=0),
+    "SGA": kd.Model(algorithm="sga", seed=0),
+    # The settings of example 08.
     "DLGA": kd.Model(
-        algorithm="dlga",
-        generations=20,
-        config=DLGAConfig.burgers_preset(
-            pop_size=80,
-            seed=0,
-            surrogate_max_epochs=2000, # paper uses 50000; small = fast demo
-        ),
+        algorithm="dlga", pop_size=100, surrogate_max_epochs=10_000, seed=0
     ),
-    "DISCOVER": kd.Model(algorithm="discover", generations=20, seed=0),
+    "DISCOVER": kd.Model(algorithm="discover", seed=0),
 }
 skipped: dict[str, str] = {}
 
 # PySR: external baseline, needs the optional ``pysr`` extra (Julia backend).
 if importlib.util.find_spec("pysr") is not None:
-    from kd import PySRConfig
-
-    MODELS["PySR"] = kd.Model(
-        algorithm="pysr",
-        config=PySRConfig(
-            terms=("u", "u_x", "u_xx"),
-            niterations=40,
-            seed=0,
-            # Bit-stable runs (see the reproducibility note above).
-            extra_pysr_kwargs={"deterministic": True, "parallelism": "serial"},
-        ),
-    )
+    MODELS["PySR"] = kd.Model(algorithm="pysr", seed=0)
 else:
-    skipped["PySR"] = 'needs the `pysr` extra (pip install "sail-kd[pysr]"); see examples/12'
+    skipped["PySR"] = (
+        'needs the `pysr` extra (pip install "sail-kd[pysr]"); see examples/12'
+    )
 
 # PySINDy: external baseline, native STLSQ over the kd term library (installed
-# with kd). threshold=0.05 keeps the 0.1*u_xx term -- a 0.1 threshold sits
-# right on that coefficient and would prune it.
-MODELS["PySINDy"] = kd.Model(
-    algorithm="pysindy",
-    config=PySINDyConfig(
-        terms=("u", "u_x", "u_xx", "mul(u, u_x)"),
-        threshold=0.05,
-        seed=0,
-    ),
-)
+# with kd).
+MODELS["PySINDy"] = kd.Model(algorithm="pysindy", seed=0)
 
 # EqGPT: pretrained generative GPT proposer, needs the ``.pt`` weights. Probe
 # with the SAME resolver the backend uses, in offline mode: a comparison sheet
 # must not start the 151.7 MB Hub download, so EqGPT joins only when the
 # weights are already local (``$KD_EQGPT_ASSET_DIR`` or a cached download).
-# ``burgers_preset()`` pins sparsity_alpha (D5: no universal default).
 try:
     resolve_asset_path(offline=True)
 except FileNotFoundError:
@@ -161,9 +134,7 @@ except FileNotFoundError:
         "download them, or set KD_EQGPT_ASSET_DIR"
     )
 else:
-    MODELS["EqGPT"] = kd.Model(
-        algorithm="eqgpt", generations=3, config=EqGPTConfig.burgers_preset()
-    )
+    MODELS["EqGPT"] = kd.Model(algorithm="eqgpt", generations=3)
 
 # llm4ed: OFFLINE canned provider -> a PRESET answer, not a live search.
 # Included to show the unified re-fit on a known-good structure; tagged
@@ -193,7 +164,9 @@ for name, model in MODELS.items():
     print(f"\n=== {display_name(name)} ===")
     model.fit(dataset)
     kind = model.result_.score_kind # AIC / fitness / reward / NMSE
-    print(f"{name} best: {model.result_.equation} (native {kind}: {model.best_score_:.4g})")
+    print(
+        f"{name} best: {model.result_.equation} (native {kind}: {model.best_score_:.4g})"
+    )
     model.result_.save(OUT_DIR / f"{name.lower()}.json")
 
 results = {name: m.result_ for name, m in MODELS.items()}

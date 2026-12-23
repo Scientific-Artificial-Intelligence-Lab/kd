@@ -6,6 +6,7 @@ import math
 import torch
 
 from kd.core.oom import is_cpu_alloc_failure
+from kd.core.safety import all_finite
 
 SOLVE_DTYPE = torch.float64
 
@@ -19,6 +20,15 @@ def upcast_for_solve(t: torch.Tensor) -> torch.Tensor:
     if t.device.type == "mps":
         return t.cpu().to(dtype=SOLVE_DTYPE)
     return t.to(dtype=SOLVE_DTYPE)
+
+
+def refuse_non_finite(theta: torch.Tensor, y: torch.Tensor) -> None:
+    if all_finite(theta) and all_finite(y):
+        return
+    for check, label in ((torch.isnan, "NaN"), (torch.isinf, "Inf")):
+        for name, tensor in (("theta", theta), ("y", y)):
+            if check(tensor).any():
+                raise ValueError(f"{name} contains {label} values")
 
 
 def r2_score(y_pred: torch.Tensor, lhs: torch.Tensor) -> float:

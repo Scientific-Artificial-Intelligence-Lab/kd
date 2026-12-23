@@ -15,64 +15,53 @@ _PANELS = PanelSet(
             name="reward_convergence",
             title="Reward (Mean of Top ε)",
             description=(
-                "Per-iteration mean reward of the top-ε risk-seeking subset the "
-                "policy gradient trains on — kd's analogue of what the reference "
-                "implementation calls 'Mean of Top ε' (r_avg_sub; kd selects the "
-                "subset after invalid-row filtering, delta, so the subsets "
-                "can differ for larger batches), NOT the batch reward. The subset "
-                "is every valid row whose reward is at or above the (1-ε) quantile "
-                "of the valid rewards (numpy 'higher' method): 1 + floor(ε·(n-1)) "
-                "rows for n distinct valid rewards, more when rewards tie at the "
-                "quantile. When that is a "
-                "single row this curve equals the per-iteration maximum and, under "
-                "the 'R_e' baseline, coincides with the Reward Baseline plot; in "
-                "general it lies between the (1-ε) quantile and that maximum. The "
-                "whole-batch signal is the 'Reward (Full-Batch Mean)' plot."
+                "Average reward of the best share ε of each iteration's valid "
+                "candidates, which are the ones the policy learns from. Higher is "
+                "better. When that share is a single candidate, the curve is the "
+                "best reward of the iteration."
             ),
             metric="reward",
             x_label=_X_LABEL,
+            ylabel="mean reward of the top ε",
         ),
         SeriesPanel(
             name="reward_full_mean",
             title="Reward (Full-Batch Mean)",
             description=(
-                "Per-iteration mean reward over the FULL sampled batch (invalid "
-                "expressions carry the invalid-reward fill) — the reference "
-                "implementation's r_avg_full. Unlike the top-ε curve this one "
-                "moves with the whole policy, so the two panels together show "
-                "elite vs population progress."
+                "Average reward of all candidates sampled in each iteration; an "
+                "expression that cannot be evaluated counts with the fixed reward "
+                "for invalid expressions. Compared with the mean of the top ε, it "
+                "shows whether the policy as a whole improves or only its best "
+                "candidates."
             ),
             metric="reward_full",
             x_label=_X_LABEL,
+            ylabel="mean reward of all candidates",
         ),
         SeriesPanel(
             name="entropy_loss_decay",
             title="Entropy Loss",
             description=(
-                "Entropy regularizer loss component (= -weight x mean policy "
-                "entropy, typically negative). Direction-neutral title on "
-                "purpose: the curve RISES toward zero as the policy's entropy "
-                "collapses — it does not 'decay' for a healthy run."
+                "Part of the training loss that rewards varied proposals: minus the "
+                "entropy of the policy times its weight. The curve rises towards "
+                "zero as the policy settles on a few expressions."
             ),
             metric="entropy_loss",
             x_label=_X_LABEL,
+            ylabel="entropy loss",
         ),
         SeriesPanel(
             name="baseline_ewma",
             title="Reward Baseline",
             description=(
-                "Scalar reward baseline used by the RSPG policy-gradient "
-                "estimator. NOTE: the trailing ``_ewma`` in the plot name is a "
-                "legacy artifact retained for backward compatibility with an "
-                "earlier plot-naming scheme — the actual series semantics depend on "
-                "``RSPGStrategy.baseline``: ``'R_e'`` (default) is a "
-                "risk-seeking quantile, ``'ewma_R'`` is an exponential moving "
-                "average, ``'combined'`` sums both. Read the configured "
-                "baseline mode before interpreting the curve; the human-readable "
-                "plot title (``Reward Baseline``) is mode-neutral on purpose."
+                "The reward that a candidate is compared with when the policy is "
+                "updated. By default it is the reward at the boundary of the top ε; "
+                "the baseline setting can also make it a moving average of past "
+                "rewards, or the sum of the two."
             ),
             metric="baseline",
             x_label=_X_LABEL,
+            ylabel="reward baseline",
         ),
     )
 )

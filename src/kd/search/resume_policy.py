@@ -35,7 +35,9 @@ _SEED_FIELD: Final[str] = "seed"
 
 
 
-_MAX_FIELD_VALUE_CHARS: Final[int] = 120
+
+
+_MAX_FIELD_VALUE_CHARS: Final[int] = 600
 
 
 class _Missing:
@@ -64,6 +66,7 @@ def resolve_field_tier(
     plugin_cls: type[FacadeWiringContract], field: str
 ) -> ResumeTier:
     from kd.core.platform.sketch_compile import SKETCH_CONFIG_KEY
+    from kd.data.denoising import DENOISE_CONFIG_KEY
 
 
 
@@ -75,6 +78,7 @@ def resolve_field_tier(
 
     if field in (
         SKETCH_CONFIG_KEY,
+        DENOISE_CONFIG_KEY,
         EXTENSION_CONFIG_KEY,
         DERIVATIVE_PROVIDER_CONFIG_KEY,
         COMPONENT_DEPENDENCIES_CONFIG_KEY,
@@ -111,6 +115,18 @@ def _change_detail(
 
 
 def _render_change(field: str, stored: object, live: object) -> str:
+    from kd.data.denoising import DENOISE_CONFIG_KEY
+
+    if field == DENOISE_CONFIG_KEY and stored is _MISSING:
+        return (
+            f"{field} (the checkpoint searched the data as given, this fit would "
+            "search a denoised copy; denoise=False continues it)"
+        )
+    if field == DENOISE_CONFIG_KEY and live is _MISSING:
+        return (
+            f"{field} (the checkpoint searched a denoised copy, this fit would "
+            "search the data as given; denoise=True continues it)"
+        )
     if stored is _MISSING:
         return f"{field} (present only in the live config, absent from the checkpoint)"
     if live is _MISSING:
@@ -118,39 +134,73 @@ def _render_change(field: str, stored: object, live: object) -> str:
     return f"{field} (stored {_short(stored)} -> live {_short(live)})"
 
 
+def _passable_fields(
+    plugin_cls: type[FacadeWiringContract], details: list[dict[str, object]]
+) -> list[str]:
+
+    from kd.search.config_fields import field_specs
+
+    routes = {
+        spec["name"]: "" if spec["settable_from"] == "json" else " (set from Python)"
+        for spec in field_specs(plugin_cls)
+        if spec["settable_from"] != "facade"
+    }
+    return [
+        f"{detail['field']}{routes[str(detail['field'])]}"
+        for detail in details
+        if detail["field"] in routes and not detail["stored_missing"]
+    ]
+
+
+def _init_remedy(details: list[dict[str, object]]) -> str:
+    if any(detail["stored_missing"] or detail["live_missing"] for detail in details):
+
+
+        return (
+            "This checkpoint predates or postdates the current kd config "
+            "schema; start a fresh fit / new lineage."
+        )
+    if [detail["field"] for detail in details] == ["library_fingerprint"]:
+        return (
+            "KD computes this field from the terms; if the terms are the same, "
+            "start a fresh fit."
+        )
+    return (
+        "These fields can only be set on a fresh fit; drop resume_from or revert them."
+    )
+
+
 def _build_message(
     algorithm: str,
     identity_changes: list[str],
     init_changes: list[str],
-    init_has_missing: bool,
+    init_remedy: str,
+    passable: list[str],
 ) -> str:
     segments: list[str] = []
     if identity_changes:
+
+
+        here = (
+            f"This version resumes it only with the stored value of "
+            f"{', '.join(passable)}, if it accepts that for your data. "
+            if passable
+            else ""
+        )
         segments.append(
             "identity_breaking field(s) changed vs the checkpoint: "
             + ", ".join(identity_changes)
-            + ". A science-identity change starts a new lineage: run a fresh fit "
-            "in a new checkpoint directory; this checkpoint cannot be resumed "
-            "under the new config."
+            + ". A science-identity change starts a new lineage: this checkpoint "
+            "cannot be resumed under the new config. The KD version that wrote it "
+            f"resumes it with the original arguments. {here}Otherwise run a fresh "
+            "fit in a new checkpoint directory."
         )
     if init_changes:
-        if init_has_missing:
-
-
-            remedy = (
-                "This checkpoint predates or postdates the current kd config "
-                "schema; start a fresh fit / new lineage."
-            )
-        else:
-            remedy = (
-                "These fields can only be set on a fresh fit; drop resume_from "
-                "or revert them."
-            )
         segments.append(
             "init_only field(s) changed vs the checkpoint: "
             + ", ".join(init_changes)
             + ". "
-            + remedy
+            + init_remedy
         )
     return f"resume config mismatch for algorithm {algorithm!r}: " + " ".join(segments)
 
@@ -169,7 +219,7 @@ def check_resume_config(
 
 
     if stored_config is None:
-        _refuse_extension_without_snapshot(algorithm, live_config)
+        _refuse_identity_without_snapshot(algorithm, live_config)
         return
 
 
@@ -206,7 +256,6 @@ def check_resume_config(
 
     identity_detail: list[dict[str, object]] = []
     init_detail: list[dict[str, object]] = []
-    init_has_missing = False
 
     fields = (set(stored_config) | set(live_canon)) - _PHANTOM_KEYS
     for field in sorted(fields):
@@ -239,8 +288,6 @@ def check_resume_config(
         else:
             init_changes.append(rendered)
             init_detail.append(detail)
-            if stored_val is _MISSING or live_val is _MISSING:
-                init_has_missing = True
 
     if not identity_changes and not init_changes:
 
@@ -263,14 +310,21 @@ def check_resume_config(
         return
 
     raise _tier_error(
-        _build_message(algorithm, identity_changes, init_changes, init_has_missing),
+        _build_message(
+            algorithm,
+            identity_changes,
+            init_changes,
+            _init_remedy(init_detail),
+            _passable_fields(plugin_cls, identity_detail),
+        ),
         identity_detail + init_detail,
     )
 
 
-def _refuse_extension_without_snapshot(
+def _refuse_identity_without_snapshot(
     algorithm: str, live_config: Mapping[str, Any]
 ) -> None:
+    from kd.data.denoising import DENOISE_CONFIG_KEY
     from kd.search.registry import (
         COMPONENT_DEPENDENCIES_CONFIG_KEY,
         DERIVATIVE_PROVIDER_CONFIG_KEY,
@@ -280,6 +334,7 @@ def _refuse_extension_without_snapshot(
     fields = [
         key
         for key in (
+            DENOISE_CONFIG_KEY,
             EXTENSION_CONFIG_KEY,
             DERIVATIVE_PROVIDER_CONFIG_KEY,
             COMPONENT_DEPENDENCIES_CONFIG_KEY,
@@ -293,7 +348,8 @@ def _refuse_extension_without_snapshot(
             algorithm,
             [_render_change(key, _MISSING, live_config[key]) for key in fields],
             [],
-            False,
+            "",
+            [],
         ),
         [
             _change_detail(key, "identity_breaking", _MISSING, live_config[key])

@@ -20,7 +20,21 @@ def ir_to_tree(ir: str, library: Library) -> ExpressionTree:
 
 
 def tokens_to_ir(tokens: list[int], library: Library) -> str:
-    return tree_to_ir(ExpressionTree.from_preorder(tokens, library))
+    fragments: list[str] = []
+    for index in reversed(tokens):
+        token = library[index]
+        if token.arity > len(fragments):
+            raise ValueError("Incomplete token sequence.")
+        if token.arity == 0:
+            fragments.append(token.name)
+            continue
+        arguments = [fragments.pop() for _ in range(token.arity)]
+        fragments.append(f"{token.name}({','.join(arguments)})")
+    if len(fragments) != 1:
+        raise ValueError(
+            f"Expected one expression, got {len(fragments)} from the token sequence."
+        )
+    return fragments[0]
 
 
 def _node_to_ir(root: TreeNode) -> str:

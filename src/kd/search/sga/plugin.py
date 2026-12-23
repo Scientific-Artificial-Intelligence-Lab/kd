@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 
@@ -12,7 +12,7 @@ from torch import Tensor
 
 from kd.core.equation import Form, LhsSpec
 from kd.core.equation.gauge import regression_term_gauge
-from kd.core.equation.rendering import render_lhs_label
+from kd.core.equation.rendering import published_term_indices, render_lhs_label
 from kd.core.equation.signature import law_term_entry
 from kd.core.equation.sketch import (
     Sketch,
@@ -296,7 +296,8 @@ class SGAPlugin:
                     memory_platform="linux",
                     memory_context=(
                         "Sampled peak RSS of a kd-bench worker's process group on "
-                        "burgers-sine (CPU, kd defaults), 2026-10-02."
+                        "burgers-sine (CPU, 50 generations, population 20), "
+                        "2026-10-02."
                     ),
                 ),
                 config_values={"use_autograd": False},
@@ -304,6 +305,7 @@ class SGAPlugin:
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
                 provider_kind="finite_diff",
+                denoise_input=True,
                 derivative_service="platform",
                 sketch=_SKETCH_LEVELS,
                 description="Platform finite-difference derivatives.",
@@ -328,9 +330,9 @@ class SGAPlugin:
                     memory_platform="linux",
                     memory_context=(
                         "Peak RSS of one fit on kd.load_burgers on a 12 GB CUDA "
-                        "card at kd's default budget and 1000 surrogate epochs, "
-                        "2026-10-23 (card peak 181 MiB); the same fit on CPU "
-                        "peaked at 0.93 GiB."
+                        "card with 50 generations, population 20 and 1000 "
+                        "surrogate epochs, 2026-10-23 (card peak 181 MiB); the "
+                        "same fit on CPU peaked at 0.93 GiB."
                     ),
                 ),
                 requires_surrogate=True,
@@ -371,6 +373,9 @@ class SGAPlugin:
                 derivative_service="none",
                 lhs_orders=frozenset({0}),
                 score_frame=SCORE_FRAME_NATIVE_INTERNAL,
+
+                default_overrides={"num": 20},
+                overrides_as_group=False,
                 description="Algebraic structure search over fixed regression columns.",
                 refused_fields={
                     "target_lhs_order": "non_default",
@@ -1051,7 +1056,10 @@ class SGAPlugin:
 
 
     def list_plots(self) -> list[PlotInfo]:
-        return [*_viz_helpers.list_plot_infos(), _tree_render.genome_tree_info()]
+        return [
+            *_viz_helpers.list_plot_infos(self._recorder),
+            _tree_render.genome_tree_info(),
+        ]
 
     def _check_plot_name(self, name: str) -> None:
         names = [info.name for info in self.list_plots()]
@@ -1578,15 +1586,19 @@ class SGAPlugin:
         res = self.build_final_result()
 
         if res.is_valid and res.coefficients is not None and res.terms:
+            lhs = self._lhs_label_str()
+            grid = self._diff_ctx
             rhs = self._format_rhs_with_coefficients(
                 res.coefficients,
                 res.terms,
-                selected_indices=res.selected_indices
-                if self._mode == "tabular"
-                else None,
+                published_term_indices(
+                    res.terms,
+                    res.coefficients.flatten().tolist(),
+                    cast(list[int], res.selected_indices),
+                    () if grid is None else tuple(grid.axis_map),
+                ),
             )
             if rhs:
-                lhs = self._lhs_label_str()
                 return f"{lhs} = {rhs}" if lhs else rhs
 
         if self._best_expression:
@@ -1610,25 +1622,11 @@ class SGAPlugin:
 
     @staticmethod
     def _format_rhs_with_coefficients(
-        coefficients: Tensor,
-        terms: list[str],
-        *,
-        selected_indices: list[int] | None = None,
+        coefficients: Tensor, terms: list[str], indices: Sequence[int]
     ) -> str:
-        if coefficients.numel() == 0 or not terms:
-            return ""
-        n = min(coefficients.numel(), len(terms))
-        active: list[tuple[float, str]] = []
-        indices = range(n) if selected_indices is None else selected_indices
-        for i in indices:
-            c = float(coefficients[i].item())
-            if selected_indices is None and abs(c) < 1e-10:
-                continue
-            active.append((c, terms[i]))
-        if not active:
-            return ""
         parts: list[str] = []
-        for i, (c, name) in enumerate(active):
+        for i, index in enumerate(indices):
+            c, name = float(coefficients[index].item()), terms[index]
             mag = f"{abs(c):.4g}"
             if i == 0:
                 parts.append(f"-{mag}*{name}" if c < 0 else f"{mag}*{name}")

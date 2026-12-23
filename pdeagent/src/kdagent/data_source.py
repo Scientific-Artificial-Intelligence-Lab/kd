@@ -41,6 +41,10 @@ CONTROLLER_KEYS = {"task_kind": "--task-kind", "target_state": "--target-state"}
 DERIVED_SEPARATOR = "+"
 
 
+def search_facade_params(schema: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [row for row in schema["facade_params"] if row["name"] != "denoise"]
+
+
 def is_file_ref(dataset_id: str) -> bool:
     return dataset_id.startswith(FILE_PREFIX)
 

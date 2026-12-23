@@ -99,8 +99,9 @@ class SGAConfig:
     """
 
 
-    num: int = 20
-    """Population size (number of PDE candidates)."""
+    num: int = 40
+    """Population size (number of PDE candidates). ``kd.Model`` uses 20 on tabular
+    data when the caller passes neither ``population`` nor ``config``."""
 
     p_var: float = 0.5
     """Probability that a node is a variable (vs. operator)."""

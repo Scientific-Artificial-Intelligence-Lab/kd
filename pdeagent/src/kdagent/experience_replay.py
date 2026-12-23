@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, cast
 
+from kdagent.data_source import search_facade_params
 from kdagent.experience import _subset_calls, check_conditioning, library_terms
 
 MENU_FORMAT = "kd-experience-pipelines-v1"
@@ -117,7 +118,7 @@ def _config(recipe: dict[str, Any]) -> dict[str, Any]:
     defaults.update(
         {
             param["name"]: param["default"]
-            for param in schema["facade_params"]
+            for param in search_facade_params(schema)
             if param["name"] != "seed"
         }
     )

@@ -1,17 +1,19 @@
-// Result page: one run. The typeset equation with its terms, the
-// native score under its own name, metrics, the three verification checks
-// (each its own result: value, or kd's reason), the forward-solve figure and
-// the term-ablation table, convergence, candidates, the sketch outcome, the
+// Result page: one run. The typeset equation with two of its checks (each its own
+// result: value, or kd's reason) beside the observed field, the field integrated
+// from the equation and their difference; the table of the three checks, the terms
+// and the drop-one-term table;
+// the scores of the search, convergence, candidates, the sketch outcome, the
 // embedded KD report, the full record, and the resume and edit-and-rerun
 // actions. Everything shown is what the API returns; nothing is computed here.
 
 import { get, post, artifactUrl, followJob, TERMINAL_STATES } from "./api.js";
 import {
-  h, frag, href, go, replaceRoute, fmtNumber, fmtBytes, fmtDuration, fmtTime, button, linkButton, tag, pageHead,
-  panel, kv, table, warningBlock, loadingState, errorState, toast, statusBadge, stopReasonText, smoothingText, equation, schemaForm,
+  AS_FITTED, EARLIER_VERSION, h, frag, href, go, replaceRoute, fmtNumber, fmtPercent, fmtBytes, fmtDuration, fmtTime, button, linkButton, tag, pageHead,
+  panel, kv, table, warningBlock, loadingState, errorState, toast, statusBadge, stopReasonText, smoothingText, equation,
+  methodName, choicesText, dataLabel as labelOfData, noSolutionText, onLoadedData, fromEarlierVersion,
 } from "./ui.js";
-import { linePlot, scatterPlot } from "./plots.js";
-import { iterationUnit } from "./run.js";
+import { commonRange, disposeWithin, fieldPlot, linePlot, scatterPlot } from "./plots.js";
+import { EMPTY_BUDGET, iterationUnit, resumeParameters, segmentBudget } from "./run.js";
 
 let S = null; // page state; null after unmount
 
@@ -23,10 +25,14 @@ const tex = (latex) => equation(latex, { size: "inline" });
 const settle = (promise) => promise.then((value) => ({ value }), (error) => ({ error }));
 
 const CHECKS = [
-  { id: "forward_error", title: "Forward simulation", fn: "kd.forward_error" },
-  { id: "ablation", title: "Term ablation", fn: "kd.ablate_terms" },
-  { id: "block_dispersion", title: "Block dispersion", fn: "kd.block_dispersion" },
+  { id: "forward_error", title: "Forward error", fn: "kd.forward_error" },
+  { id: "ablation", title: "Drop-one-term test", fn: "kd.ablate_terms" },
+  { id: "block_dispersion", title: "Subdomain test", fn: "kd.block_dispersion" },
 ];
+
+/** The checks shown beside the equation. On noisy data the subdomain test is large for
+ *  a right equation too, so its value stands in the table, next to what it means. */
+const CARD_CHECKS = CHECKS.filter((c) => c.id !== "block_dispersion");
 
 const SECTIONS = [
   ["verify", "Verify"],
@@ -41,7 +47,7 @@ const FIGURE_TEXT = {
   parity: ["Parity", "Predicted against observed target values."],
   pde_residual_field: ["PDE residual field", "Fitted target, the equation's prediction, and the residual."],
   field_comparison: ["Field comparison", "The measured field, the field integrated from the discovered equation, and their difference."],
-  forward_error: ["Forward simulation", "The measured field, the field integrated from the discovered equation, and their difference."],
+  forward_error: ["Forward error", "The measured field, the field integrated from the discovered equation, and their difference."],
   error_heatmap: ["Error heat map", "Signed error of the integrated field at each grid point."],
   time_slices: ["Time slices", "Measured and integrated field at the labelled times."],
 };
@@ -112,13 +118,14 @@ async function load() {
 
 async function loadSide(run) {
   const id = enc(run.run_id);
-  const [verifications, checkpoints, runFiles, jobFiles, job, dataset, jobs, caps] = await Promise.all([
+  const [verifications, checkpoints, runFiles, jobFiles, job, dataset, datasets, jobs, caps] = await Promise.all([
     settle(get(`/runs/${id}/verifications`)),
     settle(get(`/runs/${id}/checkpoints`)),
     settle(get(`/runs/${id}/artifacts`)),
     run.job_id ? settle(get(`/jobs/${enc(run.job_id)}/artifacts`)) : { value: { artifacts: [] } },
     run.job_id ? settle(get(`/jobs/${enc(run.job_id)}`)) : { value: null },
     run.dataset_id ? settle(get(`/datasets/${enc(run.dataset_id)}`)) : { value: null },
+    run.dataset_id ? { value: null } : settle(get("/datasets")),
     settle(get("/jobs", { kind: "verify", limit: 100 })),
     settle(get("/capabilities")),
   ]);
@@ -133,7 +140,7 @@ async function loadSide(run) {
   const failed = [runFiles.error, jobFiles.error].filter(Boolean);
   const filesError = failed.length ? failed[0] : null;
   const algo = caps.value && caps.value.snapshot ? caps.value.snapshot.algorithms.find((a) => a.algorithm === run.algorithm) ?? null : null;
-  return { verifications, checkpoints, files, filesError, job, dataset, jobs, caps, algo };
+  return { verifications, checkpoints, files, filesError, job, dataset, datasets, jobs, caps, algo };
 }
 
 // ---------------------------------------------------------------------------
@@ -146,7 +153,7 @@ function render() {
     head(run),
     S.hosts.resume,
     notices(run),
-    lawCard(run),
+    topRow(run),
     jumpBar(),
     verifySection(run),
     fitSection(run),
@@ -157,6 +164,9 @@ function render() {
   renderVerification();
 }
 
+/** The dataset as this page's user named it ("burgers, 5% noise"), else kd's name. */
+const dataLabel = (run) => S.side.dataset.value?.label ?? labelOfData(run, S.side.datasets.value?.registered ?? []);
+
 /** Why the run ended, in the words the run list uses: the job's reason when the
  *  UI ran it (kd's "callback" is the stop control), else the record's. */
 function endReason(run) {
@@ -165,7 +175,7 @@ function endReason(run) {
 }
 
 function head(run) {
-  const title = run.algorithm ? `${run.algorithm} on ${run.dataset_name || "unknown data"}${run.seed !== null ? `, seed ${run.seed}` : ""}` : `Run ${run.run_id}`;
+  const title = run.algorithm ? `${methodName(run.algorithm)} on ${dataLabel(run)}${run.seed !== null ? `, seed ${run.seed}` : ""}` : `Run ${run.run_id}`;
   const [cls, label] = RUN_STATUS[run.status] || ["queued", run.status];
   const cost = run.cost;
   const facts = [
@@ -178,7 +188,7 @@ function head(run) {
     null,
     h("span", { class: `st ${cls}` }, label),
     facts.length ? `  ${facts.join(", ")}. ` : " ",
-    run.origin === "imported" ? tag("imported run") : null,
+    run.origin === "imported" ? tag(run.source_label ?? "imported run", run.source_label ? "source" : null) : null,
     run.prior_knowledge && run.prior_knowledge.sketch ? [" ", tag("with sketch")] : null,
     lineageText(run.lineage),
   );
@@ -231,32 +241,70 @@ function notices(run) {
 // ---------------------------------------------------------------------------
 // Equation card
 
-function lawCard(run) {
+function topRow(run) {
   if (!run.equation) {
     const why = run.status === "completed" ? "The record holds no equation." : "There is no sealed equation for this run.";
     return panel({}, h("p", { class: "note" }, why), referenceRow(run));
   }
-  const card = h("section", { class: "panel lawcard", "aria-label": "Discovered equation" }, equation(run.equation.latex, { size: "large" }), reads(run));
-  S.hosts.ledger = h("div");
-  card.append(frag(S.hosts.ledger, referenceRow(run)));
-  return card;
+  S.hosts.field = h("div");
+  return h("div", { class: "r-top" }, lawCard(run), panel({ title: "Fit" }, S.hosts.field));
 }
 
+function lawCard(run) {
+  for (const c of CARD_CHECKS) S.hosts[c.id] = h("section", { class: "check", "aria-label": c.title });
+  return h(
+    "section",
+    { class: "panel lawcard", "aria-label": "Discovered equation" },
+    h("header", null, h("h2", null, `${methodName(run.algorithm)}${run.seed !== null ? `, seed ${run.seed}` : ""}`), h("span", { class: "meta" }, choicesText(run))),
+    equation(run.equation.latex, { size: "large" }),
+    h("div", { class: "r-ref" }, h("span", null, "terms ", h("b", null, String(run.equation.terms.length))), referenceRow(run)),
+    coefficientNote(run),
+    h("div", { class: "checks" }, CARD_CHECKS.map((c) => S.hosts[c.id])),
+  );
+}
+
+/** What the coefficient stage did, when the run asked for the weak form. */
+function coefficientNote(run) {
+  if (run.coefficients_refused) {
+    return h("div", { class: "warning", role: "note" }, h("b", null, "Weak form unavailable. "), `The equation keeps the coefficients of the search. KD's reason: ${run.coefficients_refused}`);
+  }
+  if (!run.searched_equation) return null;
+  return h("p", { class: "note" }, "Coefficients refitted by the weak form on the data as loaded. The search reported ", tex(run.searched_equation.latex), ".");
+}
+
+/** The scores of the search, which belong to the equation as it reported it. */
 function reads(run) {
   const score = run.native_score;
   const m = run.metrics || {};
   const read = (label, value, w = null) => value !== null && value !== undefined && h("div", { class: "r" }, h("span", { class: "l" }, label), h("span", { class: "v" }, value), w && h("span", { class: "w" }, w));
   const better = (s) => (s.direction === "min" ? "lower is better" : "higher is better");
-  return h(
+  const name = methodName(run.algorithm);
+  const fitted = run.fitted_terms;
+  const ofWhat = run.searched_equation ? "of the equation before the weak form" : fitted.length ? "of the terms the search fitted" : "of the reported equation, as the search measured it";
+  const values = h(
     "div",
     { class: "reads" },
-    score && read(`${score.kind}, ${run.algorithm}'s native score`, fmtNumber(score.value), `${better(score)}; compare only with other ${run.algorithm} runs`),
-    read("nmse", m.nmse === null || m.nmse === undefined ? null : fmtNumber(m.nmse), "of the reported equation, from the run's record"),
+    score && read(`${score.kind}, ${name}'s native score`, fmtNumber(score.value), `${better(score)}; compare only with other ${name} runs`),
+    read("nmse", m.nmse === null || m.nmse === undefined ? null : fmtNumber(m.nmse), ofWhat),
     read(["R² on ", tex(run.equation.lhs_latex)], m.r2 === null || m.r2 === undefined ? null : fmtNumber(m.r2, 6)),
     read("MSE", m.mse === null || m.mse === undefined ? null : fmtNumber(m.mse)),
-    read("Terms", run.equation.terms.length),
-    read("Complexity", m.complexity ?? null),
+    read("Complexity", m.complexity ?? null, "as the search counts it"),
   );
+  if (!fitted.length) return values;
+  const shown = (run.searched_equation ?? run.equation).terms;
+  const list = (terms, one) => terms.map((t, i) => [i ? ", " : "", one(t)]);
+  const added = fitted.length > shown.length ? ". Some of them are one term written in two ways, as diff_x(u_x) and diff2_x(u) are both u_xx; the equation adds these and shows " : ". The equation shows ";
+  return [values, h("p", { class: "note", style: "margin-top:.6rem" }, `The search fitted ${fitted.length === 1 ? "one term" : `${fitted.length} terms`}: `, list(fitted, (t) => h("span", { class: "mono" }, t)), added, list(shown, (t) => tex(t.latex)), ". These scores belong to the search's fit; a refit of the terms shown can give another nmse.")];
+}
+
+/** The drop-one-term test in a VerifyResult if it dropped the terms shown; null if it
+ *  dropped the terms as the search wrote them. */
+export function ablationOfTerms(run, verification) {
+  const ablation = verification?.ablation;
+  if (!ablation || verification.terms_as_fitted || fromEarlierVersion(run, verification)) return null;
+  const { terms } = run.equation;
+  const shown = new Set(terms.map((t) => t.latex));
+  return ablation.rows.length === terms.length && ablation.rows.every((r) => shown.has(r.dropped_latex)) ? ablation : null;
 }
 
 /** The term ledger: one column per term; the ablation row when the check exists. */
@@ -264,7 +312,7 @@ function renderLedger() {
   const host = S.hosts.ledger;
   if (!host) return;
   const terms = S.run.equation.terms;
-  const ablation = S.latest.ablation && S.latest.ablation.result;
+  const ablation = ablationOfTerms(S.run, S.latest.ablation?.split);
   const row = (label, cells, head = false) => h("div", { class: head ? "row head" : "row" }, h("span", null, label), cells);
   const rows = [
     row("Term", terms.map((t) => h("span", null, tex(t.latex))), true),
@@ -277,7 +325,7 @@ function renderLedger() {
         "nmse without this term",
         terms.map((t) => {
           const r = byTerm.get(t.latex);
-          return h("span", { class: "num" }, r ? fmtNumber(r.nmse) : "n/a", r && r.relative_rise !== null ? h("span", { class: "src" }, `MSE rise ${fmtNumber(r.relative_rise)} times the full equation's MSE`) : null);
+          return h("span", { class: "num" }, r ? fmtNumber(r.nmse) : "n/a", r && r.relative_rise !== null ? h("span", { class: "src" }, `${errorName(ablation)} rise ${fmtNumber(r.relative_rise)} times the ${errorName(ablation)} with all terms refitted`) : null);
         }),
       ),
     );
@@ -288,18 +336,15 @@ function renderLedger() {
 function referenceRow(run) {
   const detail = S.side.dataset.value;
   if (!detail || !detail.reference_available) return null;
-  const host = h("div", { class: "r-ref" });
+  const host = h("span", { class: "r-inline" });
   const draw = (d) => {
     const shown = d.reference_shown && d.reference_equation;
-    const toggle = button(shown ? "Hide reference equation" : "Show reference equation", {
+    const toggle = button(shown ? "Hide" : "Show", {
       small: true,
+      title: `Shows or hides the reference equation of ${d.label} on every page. Reports of runs started while it is shown include it.`,
       onClick: async () => draw(await post(`/datasets/${enc(d.dataset_id)}/reference`, { shown: !d.reference_shown })),
     });
-    host.replaceChildren(frag(
-      shown ? h("span", null, "Reference equation of ", h("b", null, d.label), ": ", tex(d.reference_equation.latex)) : h("span", null, "Reference equation hidden."),
-      toggle,
-      h("span", { class: "note" }, `The toggle belongs to the dataset ${d.label}. Reports of runs started while it is on include the reference equation.`),
-    ));
+    host.replaceChildren(h("span", null, "reference equation: ", shown ? tex(d.reference_equation.latex) : "hidden"), toggle);
   };
   draw(detail);
   return host;
@@ -332,20 +377,20 @@ const sectionTitle = (id, title, meta = null, actions = null) =>
 function verifySection(run) {
   const hasEquation = Boolean(run.equation);
   const all = button("Run all three checks", { small: true, disabled: !hasEquation, title: hasEquation ? null : "There is no sealed equation to check.", onClick: () => startVerify(CHECKS.map((c) => c.id)) });
-  for (const c of CHECKS) S.hosts[c.id] = h("section", { class: "panel measure", "aria-label": c.title });
-  S.hosts.forwardFigure = h("div");
+  S.hosts.checkTable = h("div");
   S.hosts.ablationTable = h("div");
+  S.hosts.ledger = h("div");
   const listError = S.side.verifications.error;
   return h(
     "div",
     null,
-    sectionTitle("verify", "Verification", "Three measurements on the same data. Each is reported under its own name; there is no combined score and no pass threshold.", all),
+    sectionTitle("verify", "Verification", "Three measurements, each reported under its own name; there is no combined score and no pass threshold.", all),
     listError ? h("p", { class: "note", style: "margin-bottom:.6rem" }, `The recorded checks could not be read: ${listError.message}`) : null,
-    h("div", { class: "grid-3" }, CHECKS.map((c) => S.hosts[c.id])),
-    h("p", { class: "note", style: "margin-top:.6rem" }, "Term ablation and block dispersion are computed when a fit seals. The forward solve runs on demand as a background job, under the memory cap and queue of this machine; it can take minutes on large grids."),
-    sectionTitle(null, "Forward simulation", "figure written by the check"),
-    S.hosts.forwardFigure,
-    sectionTitle(null, "Term ablation", "each term dropped once; the rest refitted"),
+    S.hosts.checkTable,
+    h("p", { class: "note", style: "margin-top:.6rem" }, "The drop-one-term and subdomain tests are computed when a fit seals. The forward solve follows as a background job, under the memory cap and queue of this machine; it can take minutes on large grids."),
+    hasEquation ? sectionTitle(null, "Terms") : null,
+    S.hosts.ledger,
+    sectionTitle(null, "Drop-one-term test", "each term dropped once; the rest refitted"),
     S.hosts.ablationTable,
   );
 }
@@ -356,11 +401,11 @@ function computeLatest() {
   for (const c of CHECKS) {
     for (const v of S.verifications) {
       if (v[c.id] !== null && v[c.id] !== undefined) {
-        S.latest[c.id] = { result: v[c.id] };
+        S.latest[c.id] = { result: v[c.id], split: v };
         break;
       }
       if (v.unavailable && v.unavailable[c.id]) {
-        S.latest[c.id] = { unavailable: v.unavailable[c.id] };
+        S.latest[c.id] = { unavailable: v.unavailable[c.id], split: v };
         break;
       }
     }
@@ -370,44 +415,129 @@ function computeLatest() {
 function renderVerification() {
   if (!S) return;
   computeLatest();
-  for (const c of CHECKS) S.hosts[c.id].replaceChildren(frag(measureCard(c)));
-  renderLedger();
-  renderForwardFigure();
+  if (S.run.equation) {
+    for (const c of CARD_CHECKS) S.hosts[c.id].replaceChildren(frag(checkCard(c)));
+    renderField();
+    renderLedger();
+  }
+  renderCheckTable();
   renderAblationTable();
 }
 
-function measureCard(check) {
+const isOpen = (job) => Boolean(job) && !TERMINAL_STATES.has(job.state);
+
+/** One check in the equation card: its value and, in a line, what was measured. */
+function checkCard(check) {
   const latest = S.latest[check.id];
   const job = S.jobs[check.id];
-  const busy = job && !TERMINAL_STATES.has(job.state);
-  const label = latest ? "Recompute" : "Compute";
-  const action = button(label, { small: true, disabled: busy || !S.run.equation, onClick: () => startVerify([check.id]) });
+  const [value, ...text] = latest ? checkReading(check.id, latest) : ["not computed"];
   return [
     h("h3", null, check.title),
-    ...measureBody(check.id, latest),
-    job ? jobLine(job) : null,
-    h("span", { class: "how" }, h("code", null, check.fn), action),
+    h("span", { class: latest?.result && !isEarlier(check.id, latest) ? "val" : "val none" }, value),
+    h("span", { class: "def" }, text),
+    isOpen(job) ? jobLine(job) : null,
+    (!latest || isEarlier(check.id, latest)) && !isOpen(job) ? computeButton(check.id) : null,
   ];
 }
 
-function measureBody(id, latest) {
-  if (!latest) {
-    const text = id === "forward_error" ? "Not computed yet. The forward solve runs on demand." : "Not recorded for this run.";
-    return [h("span", { class: "v none" }, "not computed"), h("span", { class: "what" }, text)];
-  }
-  if (latest.unavailable) return [h("span", { class: "v none" }, "not available"), h("span", { class: "what" }, `kd cannot run this check here: ${latest.unavailable}`)];
+/** Whether the numbers of a check belong to other terms than the equation shows,
+ *  without saying so. The forward error is of the law, however its terms are written. */
+const isEarlier = (id, latest) => id !== "forward_error" && Boolean(latest?.result) && fromEarlierVersion(S.run, latest.split);
+
+/** A repeated subdomain test keeps its axis. */
+function computeButton(id) {
+  const axis = id === "block_dispersion" ? (S.latest[id]?.split.split_axis ?? null) : null;
+  return button(S.latest[id] ? "Recompute" : "Compute", { small: true, disabled: isOpen(S.jobs[id]) || !S.run.equation, onClick: () => startVerify([id], { axis }) });
+}
+
+/** [value, line of text] of a check beside the equation. */
+function checkReading(id, latest) {
+  if (latest.unavailable) return ["not available", latest.unavailable];
   const r = latest.result;
   if (id === "forward_error") {
-    if (r.value === null) return [h("span", { class: "v none" }, "did not finish"), h("span", { class: "what" }, r.reason || ""), h("span", { class: "what" }, r.definition)];
-    return [h("span", { class: "v" }, fmtNumber(r.value)), h("span", { class: "what" }, r.definition.replace(/\.$/, ""), `. Took ${fmtDuration(r.seconds)}.`), warningBlock(r.warning ? [r.warning] : [])];
+    if (r.value === null) return ["no solution", noSolutionText(r)];
+    return [h("span", { title: r.definition }, fmtPercent(r.value)), `integrated from the first time slice, against the ${onLoadedData(r, S.run.preprocessing) ? "data as loaded" : "smoothed copy the fit saw (measured by an earlier version)"}`];
   }
-  if (id === "ablation") {
-    const nmse = r.rows.map((row) => row.nmse);
-    const value = nmse.length ? (nmse.length === 1 ? fmtNumber(nmse[0]) : `${fmtNumber(Math.min(...nmse))} to ${fmtNumber(Math.max(...nmse))}`) : "no terms";
-    return [h("span", { class: "v" }, value), h("span", { class: "what" }, `nmse after dropping one term and refitting the rest, against ${fmtNumber(r.baseline_nmse)} for the full equation. One row per term below.`)];
-  }
-  const along = r.axis ? ` along ${r.axis}` : "";
-  return [h("span", { class: "v" }, fmtNumber(r.value)), h("span", { class: "what" }, `Spread of the coefficients refitted on ${r.n_blocks} separate blocks${along}.`)];
+  return [ablationText(r), ablationDefinition(r), otherTerms(id, latest)];
+}
+
+/** Said when the refits took other terms than the equation shows. */
+function otherTerms(id, latest) {
+  if (isEarlier(id, latest)) return `. ${EARLIER_VERSION} Press Recompute.`;
+  return latest.split.terms_as_fitted ? `. These are the terms ${AS_FITTED}` : null;
+}
+
+const times = (rise) => `${rise >= 1e5 ? rise.toExponential(1) : rise >= 10 ? Math.round(rise) : fmtNumber(rise, 2)}×`;
+
+/** What the drop-one-term test measures: the weak form has a residual, a fit of
+ *  derivatives an MSE. */
+const errorName = (r) => (r.method === "weak" ? "residual" : "MSE");
+
+/** The refit that a drop-one-term test compares with. */
+const refitName = (r) => (r.rows.length === 1 ? "Refit of the term" : `Refit of the ${r.rows.length} terms`);
+
+const byRise = (r) => [...r.rows].sort((a, b) => b.relative_rise - a.relative_rise);
+
+/** "70×, 26×", the largest rise first; the range for more than three terms. */
+function ablationText(r) {
+  const rises = byRise(r).map((row) => row.relative_rise);
+  if (rises.includes(null)) return "undefined";
+  if (rises.length <= 3) return rises.map(times).join(", ");
+  return `${times(rises.at(-1))} to ${times(rises[0])}`;
+}
+
+/** The line under those values: the dropped terms, in the same order. */
+function ablationDefinition(r) {
+  if (r.rows.some((row) => row.relative_rise === null)) return `the full equation has no ${errorName(r)} to compare with`;
+  if (r.rows.length > 3) return `rise of the ${errorName(r)} when one term is dropped`;
+  const terms = byRise(r).map((row, i) => [i ? " or " : "", tex(row.dropped_latex)]);
+  return [`rise of the ${errorName(r)} when `, terms, " is dropped"];
+}
+
+/** The axis the grid is split along; another choice measures again. */
+function axisSelect({ split_axis: current, split_axes: axes }) {
+  if (axes.length < 2) return null;
+  return h(
+    "select",
+    { "aria-label": "Split along", disabled: isOpen(S.jobs.block_dispersion), onChange: (e) => startVerify(["block_dispersion"], { axis: e.target.value }).catch((err) => toast(err.message, "error")) },
+    axes.map((a) => h("option", { value: a, selected: a === current }, a)),
+  );
+}
+
+const METHOD_TEXT = { least_squares: "finite differences and least squares, on the data the fit saw", weak: "weak form, on the data as loaded" };
+
+/** The three checks with how each was measured, and the button that repeats it. */
+function renderCheckTable() {
+  const how = (id, latest) => {
+    if (!latest) return "Not computed.";
+    const axis = id === "block_dispersion" ? axisSelect(latest.split) : null;
+    if (latest.unavailable) return [latest.unavailable, axis && [" Split along ", axis]];
+    const r = latest.result;
+    if (id === "forward_error") return [r.definition, r.value === null ? ` No value: ${noSolutionText(r)}` : [` Took ${fmtDuration(r.seconds)}.`, warningBlock(r.warning ? [r.warning] : [])]];
+    if (isEarlier(id, latest)) return `${EARLIER_VERSION} Press Recompute.`;
+    if (id === "ablation") return `The rest refitted after dropping each term: ${METHOD_TEXT[r.method]}. ${refitName(r)}: nmse ${fmtNumber(r.baseline_nmse)}.`;
+    return [
+      `The terms refitted on ${r.n_blocks} separate parts`, (axis ?? r.axis) && [" along ", axis ?? r.axis], `: ${METHOD_TEXT[r.method]}. Mean over the terms of the coefficients' relative standard deviation: near 0%, every part gives the same coefficients. `,
+      "Noise raises it, most where the field hardly changes, so a large value on noisy data does not mean that the terms are wrong.",
+      latest.split.terms_as_fitted ? ` These are the terms ${AS_FITTED}.` : null,
+    ];
+  };
+  const value = (id, latest) => {
+    if (!latest || latest.unavailable) return h("span", { class: "note" }, latest ? "not available" : "none");
+    const text = id === "ablation" ? ablationText(latest.result) : latest.result.value === null ? "no solution" : h("span", { title: fmtNumber(latest.result.value) }, fmtPercent(latest.result.value));
+    return isEarlier(id, latest) ? h("span", { class: "note" }, text) : text;
+  };
+  S.hosts.checkTable.replaceChildren(
+    table(
+      [
+        { label: "Check", render: (c) => [h("b", null, c.title), h("span", { class: "sub mono" }, c.fn)] },
+        { label: "Value", render: (c) => value(c.id, S.latest[c.id]) },
+        { label: "Measured", render: (c) => how(c.id, S.latest[c.id]) },
+        { label: "", render: (c) => [computeButton(c.id), S.jobs[c.id] ? jobLine(S.jobs[c.id]) : null] },
+      ],
+      CHECKS,
+    ),
+  );
 }
 
 function jobLine(job) {
@@ -419,39 +549,73 @@ function jobLine(job) {
   return h("div", { class: "r-job" }, parts, warningBlock(job.warnings));
 }
 
-function renderForwardFigure() {
+/** The observed field, the field integrated from the equation, their difference. */
+function renderField() {
+  const host = S.hosts.field;
   const latest = S.latest.forward_error;
   const id = latest && latest.result && latest.result.figure_artifact_id;
-  S.hosts.forwardFigure.replaceChildren(
-    id
-      ? figure(artifactUrl(id), "forward_error", "Measured field, field integrated from the discovered equation, and their difference")
-      : h("p", { class: "note" }, latest ? "The forward solve wrote no figure." : "The figure appears when the forward solve has run."),
-  );
+  if (id && S.fieldShown === id) return;
+  S.fieldShown = id;
+  if (!id) {
+    disposeWithin(host);
+    const why = isOpen(S.jobs.forward_error) ? "The equation is being integrated from the first time slice." : latest ? `No integrated field: ${latest.unavailable ?? noSolutionText(latest.result)}` : "The observed and the integrated field appear here when the forward solve has run.";
+    host.replaceChildren(h("p", { class: "note" }, why));
+    return;
+  }
+  const file = S.side.files.find((a) => a.artifact_id === id);
+  if (file && file.kind === "figure") {
+    host.replaceChildren(figure(artifactUrl(id), "forward_error")); // written by kd-ui 0.10.0
+    return;
+  }
+  drawField(host, id).catch((err) => host.replaceChildren(errorState(err, { title: "The integrated field could not be read." })));
+}
+
+async function drawField(host, id) {
+  const { observed, solved, difference } = await get(`/artifacts/${enc(id)}`);
+  if (!host.isConnected) return;
+  const noise = S.side.dataset.value && S.side.dataset.value.noise;
+  const range = commonRange(observed, solved);
+  const strips = [
+    [`observed${noise ? `, ${fmtNumber(100 * noise.level, 3)}% noise` : ""}`, observed, { range }],
+    ["discovered equation, integrated", solved, { range }],
+    ["difference", difference, { diverging: true, columnAxis: true }],
+  ];
+  const plots = strips.map(([title, slice, options]) => {
+    const el = h("div", { class: options.columnAxis ? "plot strip last" : "plot strip" });
+    return { el, slice, options, node: h("div", null, h("div", { class: "strip-title" }, title), el) };
+  });
+  disposeWithin(host);
+  const fixed = Object.keys(observed.fixed);
+  const where = fixed.length ? `${observed.field}(${observed.axes.join(", ")}) at the last ${fixed[0]}` : `${observed.field}(${observed.axes.join(", ")})`;
+  host.replaceChildren(h("p", { class: "strip-meta" }, where), ...plots.map((p) => p.node));
+  for (const { el, slice, options } of plots) fieldPlot(el, slice, { strip: true, ...options });
 }
 
 function renderAblationTable() {
   const latest = S.latest.ablation;
   if (!latest || !latest.result) {
-    S.hosts.ablationTable.replaceChildren(h("p", { class: "note" }, latest ? `kd cannot run this check here: ${latest.unavailable}` : "No term ablation recorded for this run."));
+    S.hosts.ablationTable.replaceChildren(h("p", { class: "note" }, latest ? `kd cannot run this check here: ${latest.unavailable}` : "No drop-one-term test recorded for this run."));
     return;
   }
   const r = latest.result;
+  const name = r.method === "weak" ? "Residual" : "MSE";
   const columns = [
     { label: "Dropped term", render: (row) => tex(row.dropped_latex) },
     { label: "nmse", num: true, render: (row) => fmtNumber(row.nmse) },
-    { label: "MSE", num: true, render: (row) => fmtNumber(row.mse) },
-    { label: "MSE rise", num: true, render: (row) => fmtNumber(row.delta_mse) },
+    { label: name, num: true, render: (row) => fmtNumber(row.mse) },
+    { label: `${name} rise`, num: true, render: (row) => fmtNumber(row.delta_mse) },
     { label: "Relative rise", num: true, render: (row) => fmtNumber(row.relative_rise) },
   ];
   S.hosts.ablationTable.replaceChildren(frag(
+    isEarlier("ablation", latest) ? h("p", { class: "note", style: "margin-bottom:.5rem" }, EARLIER_VERSION) : null,
     table(columns, r.rows, { empty: "The equation has no terms to drop." }),
-    h("p", { class: "note", style: "margin-top:.5rem" }, `Full equation: nmse ${fmtNumber(r.baseline_nmse)}, MSE ${fmtNumber(r.baseline_mse)}. MSE rise is the MSE without the term minus the full equation's MSE; relative rise divides it by the full equation's MSE. kd sets no threshold on either.`),
+    h("p", { class: "note", style: "margin-top:.5rem" }, `${refitName(r)}: nmse ${fmtNumber(r.baseline_nmse)}, ${errorName(r)} ${fmtNumber(r.baseline_mse)}. ${name} rise is the ${errorName(r)} without the term minus this ${errorName(r)}; relative rise divides it by this ${errorName(r)}. kd sets no threshold on either.`),
   ));
 }
 
-async function startVerify(checks) {
+async function startVerify(checks, { axis = null } = {}) {
   const run = S.run;
-  const accepted = await post("/jobs", { kind: "verify", run_id: run.run_id, checks });
+  const accepted = await post("/jobs", { kind: "verify", run_id: run.run_id, checks, axis });
   if (!S || S.run !== run) return;
   for (const job of accepted.jobs) {
     for (const check of checks) S.jobs[check] = job;
@@ -520,7 +684,8 @@ function fitSection(run) {
   return h(
     "div",
     null,
-    sectionTitle("fit", "Fit", "convergence and the figures of kd's report"),
+    sectionTitle("fit", "Fit", "scores of the search, convergence and the figures of kd's report"),
+    run.equation ? panel({ title: "Scores of the search" }, reads(run)) : null,
     convergencePanel(run),
     figures.length
       ? h("div", { class: "figrow" }, figures.map((a) => figure(artifactUrl(a.artifact_id), stemOf(a.name))))
@@ -556,13 +721,27 @@ function candidatesSection(run) {
   return h("div", null, sectionTitle("candidates", "Candidates", "what the algorithm considered"), panel({}, S.hosts.candidates), sketchPanel(run));
 }
 
+/** One group per equation: a search can keep one equation in several spellings, each
+ *  with its own rank and score. */
+function byEquation(rows) {
+  const groups = new Map();
+  for (const c of rows) groups.set(c.equation_latex, [...(groups.get(c.equation_latex) ?? []), c]);
+  return [...groups.values()];
+}
+
 function drawCandidates(list) {
+  const groups = byEquation(list.rows);
+  // One value where all are equal, else one for each rank.
+  const each = (read) => (group) => {
+    const values = group.map(read);
+    return new Set(values).size === 1 ? values[0] : values.join(", ");
+  };
   const better = list.score_direction === "min" ? "lower is better" : "higher is better";
   const columns = [
-    { label: "Rank", num: true, key: "rank" },
-    { label: "Equation", render: (c) => tex(c.equation_latex) },
-    { label: `${list.score_kind} (${better})`, num: true, render: (c) => fmtNumber(c.score) },
-    { label: "Complexity", num: true, render: (c) => c.complexity ?? "n/a" },
+    { label: "Rank", num: true, render: each((c) => c.rank) },
+    { label: "Equation", render: ([c]) => tex(c.equation_latex) },
+    { label: `${list.score_kind} (${better})`, num: true, render: each((c) => fmtNumber(c.score)) },
+    { label: list.form === "top_k" ? "Terms" : "Complexity", num: true, render: each((c) => c.complexity ?? "n/a") },
   ];
   const parts = [];
   if (list.form === "top_k") {
@@ -576,7 +755,8 @@ function drawCandidates(list) {
     });
     parts.push(h("p", { class: "note" }, "The Pareto front of the search: the best score at each complexity."), el);
   }
-  parts.push(table(columns, list.rows, { empty: `No candidates in this ${S.unit.singular}.` }));
+  if (groups.length < list.rows.length) parts.push(h("p", { class: "note", style: "margin-bottom:.5rem" }, "An equation the search kept in several spellings is one row, with the rank and the score of each."));
+  parts.push(table(columns, groups, { empty: `No candidates in this ${S.unit.singular}.` }));
   S.hosts.candidates.replaceChildren(frag(parts));
 }
 
@@ -699,7 +879,7 @@ function configList(config) {
 function provenanceRows(run) {
   const p = run.provenance;
   const env = p.environment ? Object.entries(p.environment).map(([k, v]) => `${k} ${v}`).join(", ") : null;
-  const smoothing = run.preprocessing ? smoothingText(run.preprocessing.smoothing, run.savgol_window) ?? "none" : null;
+  const smoothing = run.preprocessing ? smoothingText(run.preprocessing.smoothing, run.savgol_window, run.denoised) ?? "none" : null;
   return [
     ["KD version", p.kd_version || "n/a"],
     run.dataset_name && ["Dataset", run.dataset_id ? h("a", { href: href("data", run.dataset_id) }, run.dataset_name) : run.dataset_name],
@@ -743,16 +923,15 @@ function resumePanel(ck, algo, capsError) {
   const unit = ck.unit || "iterations";
   const pick = h("select", { "aria-label": "Checkpoint" }, ck.checkpoints.map((c, i) => h("option", { value: c.iteration, selected: i === ck.checkpoints.length - 1 }, `after ${c.iteration} ${unit}${c.size_bytes !== null ? ` (${fmtBytes(c.size_bytes)})` : ""}`)));
   const budget = algo && algo.facade_params.find((f) => f.effect === "max_iterations");
-  const budgetInput = budget && h("input", { type: "text", class: "num", "aria-label": budget.name, value: (run.request && run.request.params[budget.name]) ?? budget.default });
+  const budgetInput = budget && h("input", { type: "text", class: "num", "aria-label": budget.name, value: segmentBudget(run, algo) ?? "", placeholder: EMPTY_BUDGET });
   const reseed = h("input", { type: "checkbox" });
   const seed = h("input", { type: "text", class: "num", "aria-label": "New seed", placeholder: "seed" });
   const seconds = h("input", { type: "text", class: "num", "aria-label": "Time budget in seconds", placeholder: "none" });
   const hardSeconds = h("input", { type: "text", class: "num", "aria-label": "Hard time limit in seconds", placeholder: "auto" });
-  const fields = algo ? algo.fields : [];
-  const form = algo ? schemaForm(fields, { values: run.config || {}, lockNotResumeSafe: true, resumeColumn: false }) : null;
+  const form = algo ? resumeParameters(run, algo, ck.kept_params, { resumeColumn: false }) : null;
   const submit = button("Resume", {
     kind: "primary",
-    onClick: () => submitResume({ pick, budget, budgetInput, reseed, seed, seconds, hardSeconds, form, fields }),
+    onClick: () => submitResume({ pick, budget, budgetInput, reseed, seed, seconds, hardSeconds, form }),
   });
   return panel(
     { title: "Resume from a checkpoint", meta: `a new run continues this one; ${unit} count from zero in it`, actions: [button("Close", { small: true, onClick: () => { S.hosts.resume.hidden = true; } })] },
@@ -770,24 +949,10 @@ function resumePanel(ck, algo, capsError) {
   );
 }
 
-/** Resume-safe parameters whose value differs from the run's configuration. */
-function resumeChanges(form, fields) {
-  if (!form) return {};
-  const values = form.values();
-  const config = S.run.config || {};
-  const changes = {};
-  for (const f of fields) {
-    const key = f.facade_param || f.name;
-    if (f.resume_tier !== "resume_safe" || !(key in values)) continue;
-    if (JSON.stringify(values[key]) !== JSON.stringify(config[f.name])) changes[key] = values[key];
-  }
-  return changes;
-}
-
-async function submitResume({ pick, budget, budgetInput, reseed, seed, seconds, hardSeconds, form, fields }) {
+async function submitResume({ pick, budget, budgetInput, reseed, seed, seconds, hardSeconds, form }) {
   const errors = form ? form.errors() : [];
   if (errors.length) throw new Error(`${errors[0].key}: ${errors[0].message}`);
-  const params = resumeChanges(form, fields);
+  const params = form ? form.changes() : {};
   if (budget && budgetInput.value.trim() !== "") params[budget.name] = Number(budgetInput.value);
   const body = { iteration: Number(pick.value), params, reseed: reseed.checked };
   if (reseed.checked && seed.value.trim() !== "") body.seed = Number(seed.value);

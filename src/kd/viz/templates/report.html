@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Experiment Report: {{ dataset_name }} ({{ algorithm_name }})</title>
+<title>Experiment Report: {{ dataset_title }} ({{ algorithm_name }})</title>
 <script>
   // Every equation is on the page from the start as mathtext SVG (or as its
   // plain text where mathtext could not typeset it). Once MathJax has loaded
@@ -305,7 +305,7 @@
 {% endif %}
 {% if term_rows %}
   <table class="terms">
-    <thead><tr><th>Term</th><th>Published</th><th>Ground truth</th></tr></thead>
+    <thead><tr><th>Term</th><th>{{ coefficients_word }}</th><th>Ground truth</th></tr></thead>
     <tbody>
 {% for row in term_rows %}
       <tr><td>{{ math(row.term) }}</td><td class="number">{{ row.published }}</td><td class="number">{{ row.truth }}</td></tr>
@@ -329,7 +329,7 @@
 {% endfor %}
 
 {% if plugin_figures %}
-<h2>Plugin plots</h2>
+<h2>Algorithm-specific figures</h2>
 {% for fig in plugin_figures %}
 <h3>{{ fig.title }}</h3>
 <figure class="card">

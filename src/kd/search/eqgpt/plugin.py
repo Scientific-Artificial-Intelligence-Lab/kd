@@ -194,18 +194,26 @@ class EqGPTPlugin:
                 name="single_wave",
                 resources=ResourceHints(
                     preferred_device=None,
-                    memory_estimate_gb=None,
-                    memory_basis="unknown",
-                    memory_platform=None,
-                    memory_context="Not measured.",
+                    memory_estimate_gb=1.7,
+                    memory_basis="measured",
+                    memory_platform="linux",
+                    memory_context=(
+                        "Highest peak RSS of 30 fits with 15 generations (1.3 to "
+                        "1.7 GiB) on five grids with one spatial axis and 26,000 to "
+                        "60,000 points, CPU with 1 and 4 threads, 2026-12-23. "
+                        "Fits with 50 generations reached 2.9 GiB."
+                    ),
                 ),
                 config_values={"steady": False, "case_filter": None},
-                required_params=frozenset({"sparsity_alpha"}),
+
+                default_overrides={"sparsity_alpha": 0.01, "generations": 15},
+                overrides_as_group=False,
                 field_names=("u",),
                 spatial_axes=("x", "y", "z"),
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
                 provider_kind="finite_diff",
+                denoise_input=True,
                 derivative_service="platform",
                 description=(
                     "Grid evolution in field u with spatial axes from x/y/z and time t."
@@ -222,7 +230,7 @@ class EqGPTPlugin:
                     memory_platform=None,
                     memory_context="Not measured.",
                 ),
-                required_params=frozenset({"case_filter"}),
+                required_params=frozenset({"case_filter", "sparsity_alpha"}),
                 selector=ModeSelector("case_filter", present=True),
                 selectable_from_data=False,
                 forms=frozenset({Form.EVOLUTION}),
@@ -298,7 +306,9 @@ class EqGPTPlugin:
             Knob(
                 "sparsity_alpha",
                 "float",
-                "Problem-specific sparsity weight.",
+                "Weight of the term-count penalty in the reward. Use a smaller "
+                "value when a small term of the law is missing and a larger one "
+                "when the equation has extra terms.",
 
 
 

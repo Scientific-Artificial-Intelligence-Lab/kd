@@ -7,7 +7,16 @@ from typing import Any
 
 from kd.core.equation._sketch_terms import lower_term
 
-_DEFAULT_TERMS: tuple[str, ...] = ("u", "u_x", "u_xx", "mul(u, u_x)")
+
+
+_DEFAULT_TERMS: tuple[str, ...] = (
+    "u",
+    "u_x",
+    "u_xx",
+    "u_xxx",
+    "mul(u, u_x)",
+    "n3(u)",
+)
 
 
 

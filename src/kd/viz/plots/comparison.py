@@ -1,6 +1,8 @@
 
 from __future__ import annotations
 
+import math
+import textwrap
 from collections import Counter
 from typing import TYPE_CHECKING, Any, cast
 
@@ -27,7 +29,7 @@ from kd.viz.style import (
     PANEL_H,
     PANEL_W,
     REF_LINE_WIDTH,
-    SERIES,
+    RUN_SERIES,
     SERIES_DASHES,
     SMALL_FONTSIZE,
     draw_table,
@@ -54,39 +56,21 @@ def plot_structure_comparison(
     style: dict[str, Any] | None = None,
 ) -> tuple[Figure, list[str]]:
     warnings = [f"{name}: {why}" for name, why in comparison.exclusions.items()]
-    table_h = table_height(len(comparison.results))
-    plot_h = 1.3 * PANEL_H
+    n_runs = len(comparison.results)
+    table_h = table_height(n_runs)
+    plot_h = max(1.3 * PANEL_H, _BAR_ROW_H * n_runs + 1.0)
     with style_context(style):
-        fig = plt.figure(
-            figsize=(3 * PANEL_W, table_h + plot_h + 1.0), layout="constrained"
-        )
-        grid = fig.add_gridspec(2, 2, height_ratios=[table_h, plot_h], hspace=0.08)
+        fig = plt.figure(figsize=(3 * PANEL_W, table_h + plot_h), layout="constrained")
+        grid = fig.add_gridspec(3, 2, hspace=0.08)
         table_ax = fig.add_subplot(grid[0,:])
         progress_ax = fig.add_subplot(grid[1, 0])
         score_ax = fig.add_subplot(grid[1, 1])
         warnings.extend(_normalized_progress(comparison.results, progress_ax))
-
-        order = list(comparison.results)
-        names = list(comparison.evaluations)
-        values = [comparison.evaluations[name].nmse for name in names]
-        positions = np.arange(len(names), dtype=float)
-        bars = score_ax.bar(
-            positions,
-            values,
-            color=[SERIES[order.index(name) % len(SERIES)] for name in names],
-            width=BAR_FILL,
-        )
-        score_ax.bar_label(
-            bars,
-            labels=[f"{value:.2e}" for value in values],
-            padding=3,
-            fontsize=SMALL_FONTSIZE,
-            color=INK_2,
-        )
-        value_bar_scale(score_ax, values, headroom=0.2)
-        score_ax.set(
-            ylabel="NMSE (shared structure refit)", title="One ruler: lower is better"
-        )
+        rows = _progress_legend(progress_ax, fig.add_subplot(grid[2,:]))
+        heights = [table_h, plot_h, _LEGEND_ROW_H * max(rows, 1)]
+        grid.set_height_ratios(heights)
+        fig.set_figheight(sum(heights) + 1.0)
+        _shared_nmse_bars(comparison, score_ax)
         title = "One dataset, one ruler: structure refits"
         if comparison.reference is not None:
             title += f"\nReference: {comparison.reference}"
@@ -97,9 +81,67 @@ def plot_structure_comparison(
         if note:
             fig.supxlabel(note, fontsize=SMALL_FONTSIZE, color=INK_2)
 
-        _label_bars(score_ax, positions, names)
         _structure_comparison_table(comparison, table_ax)
     return fig, warnings
+
+
+
+
+_BAR_ROW_H = 0.42
+_BAR_NAME_W = 1.6
+_LEGEND_ROW_H = 0.24
+_LEGEND_COLUMNS = 4
+
+_NOTE_WRAP = 44
+
+
+def _progress_legend(progress_ax: Axes, legend_ax: Axes) -> int:
+    legend_ax.axis("off")
+    handles, labels = progress_ax.get_legend_handles_labels()
+    if not handles:
+        return 0
+    figure_width = cast("Figure", legend_ax.get_figure(root=True)).bbox.width
+    columns = min(_LEGEND_COLUMNS, len(handles))
+    legend = legend_ax.legend(handles, labels, loc="center", ncols=columns)
+    while columns > 1 and legend.get_window_extent().width > figure_width:
+        columns -= 1
+        legend = legend_ax.legend(handles, labels, loc="center", ncols=columns)
+    legend.set_in_layout(False)
+    return math.ceil(len(handles) / columns)
+
+
+def _shared_nmse_bars(comparison: ComparisonResult, ax: Axes) -> None:
+    order = list(comparison.results)
+    names = list(comparison.evaluations)
+    values = [comparison.evaluations[name].nmse for name in names]
+    positions = np.arange(len(names), dtype=float)
+    bars = ax.barh(
+        positions,
+        values,
+        color=[_run_colour(order.index(name)) for name in names],
+        height=BAR_FILL,
+    )
+    ax.bar_label(
+        bars,
+        labels=[f"{value:.2e}" for value in values],
+        padding=3,
+        fontsize=SMALL_FONTSIZE,
+        color=INK_2,
+    )
+    value_bar_scale(ax, values, headroom=0.2, axis="x")
+    ax.grid(False, axis="y")
+    ax.grid(True, axis="x")
+    ax.invert_yaxis()
+    ax.set_yticks(positions, names)
+    if names:
+        font = ax.get_yticklabels()[0]
+        width = _BAR_NAME_W * cast("Figure", font.get_figure(root=True)).dpi
+        ax.set_yticks(positions, [wrap_to_width(name, font, width) for name in names])
+    ax.set(xlabel="NMSE (shared structure refit)", title="One ruler: lower is better")
+
+
+def _run_colour(index: int) -> str:
+    return RUN_SERIES[index % len(RUN_SERIES)]
 
 
 
@@ -128,6 +170,7 @@ def _structure_comparison_table(comparison: ComparisonResult, ax: Axes) -> None:
                 cast("Tensor", evaluation.coefficients),
                 lhs=comparison.lhs_label,
                 sig_figs=3,
+                as_computed=True,
             )
             cells = [
                 f"${equation.latex}$",
@@ -144,12 +187,15 @@ def _structure_comparison_table(comparison: ComparisonResult, ax: Axes) -> None:
 
 
 def _normalized_progress(results: dict[str, ExperimentResult], ax: Axes) -> list[str]:
-    notes = []
+    unscored, one_step = [], []
     for index, (name, result) in enumerate(results.items()):
         scores = np.asarray(result.recorder.get(BEST_SCORE_KEY), dtype=float)
         finite = np.isfinite(scores)
         if not finite.any():
-            notes.append(f"{name}: no finite score history; progress omitted")
+            unscored.append(name)
+            continue
+        if len(scores) == 1:
+            one_step.append(name)
             continue
         start, end = scores[finite][[0, -1]]
         progress = np.full(scores.shape, np.nan)
@@ -159,21 +205,29 @@ def _normalized_progress(results: dict[str, ExperimentResult], ax: Axes) -> list
         ax.plot(
             np.arange(len(scores)),
             progress,
-            color=SERIES[index % len(SERIES)],
+            color=_run_colour(index),
             linestyle=SERIES_DASHES[index % len(SERIES_DASHES)],
             label=name,
             **isolated_point_marks(progress),
         )
+    notes = [
+        f"{', '.join(names)}: {why}, progress omitted"
+        for names, why in [
+            (unscored, "no finite score history"),
+            (one_step, "one step"),
+        ]
+        if names
+    ]
     ax.set(
         xlabel="Iteration",
         ylabel="Normalized best-score progress",
         title="Per-run progress from first to last finite score",
     )
     integer_ticks(ax)
-    if ax.lines:
-        ax.legend(loc="lower right")
     if notes:
-        append_subtitle(ax, "\n".join(notes))
+        append_subtitle(
+            ax, "\n".join(textwrap.fill(note, _NOTE_WRAP) for note in notes)
+        )
     return notes
 
 
@@ -295,7 +349,7 @@ def render_overlaid_convergence(
                 iterations,
                 finite_scores,
                 label=label,
-                color=SERIES[i % len(SERIES)],
+                color=_run_colour(i),
                 linestyle=SERIES_DASHES[i % len(SERIES_DASHES)],
                 **isolated_point_marks(finite_scores),
             )
@@ -317,19 +371,17 @@ def render_overlaid_convergence(
         if len(all_scores) >= 2:
             if len(set(score_identities)) > 1:
                 warnings.append(
-                    "Overlaid runs carry incommensurable (or undeclared) score "
-                    "metrics (mixed score kind/direction, e.g. SGA AIC vs DLGA "
-                    "fitness vs DISCOVER reward); mean/std band suppressed. "
-                    "Compare final nmse/r2 across runs instead of the internal "
-                    "search score."
+                    "The runs have mixed scores (SGA minimizes an AIC, DISCOVER "
+                    "maximizes a reward, for example), so their curves cannot be "
+                    "averaged and no mean band is drawn. Compare the runs by NMSE "
+                    "or R² instead."
                 )
                 drawn_mixed = True
             elif len(set(band_identities)) > 1:
                 warnings.append(
-                    "Overlaid runs share one score metric but come from "
-                    "different algorithms; cross-algorithm mean/std band "
-                    "suppressed (one band would average distinct engines, and "
-                    "'iteration' may not mean the same thing across them)."
+                    "The runs share one score but come from different algorithms, "
+                    "whose iterations are not the same unit of work, so no "
+                    "cross-algorithm mean band is drawn."
                 )
                 drawn_cross_algo = True
             else:
@@ -431,7 +483,7 @@ def plot_score_bar(
         ax.bar(
             positions,
             r2_values,
-            color=[SERIES[i % len(SERIES)] for i in range(len(results))],
+            color=[_run_colour(i) for i in range(len(results))],
             width=BAR_FILL,
         )
         for i in invalid_positions:
@@ -571,8 +623,9 @@ def _warn_on_mixed_algorithm_vocabularies(
     }
     if len(algorithms) > 1:
         warnings.append(
-            "Δ Terms compares canonical IR spelling; term vocabularies may "
-            f"differ across algorithms ({', '.join(sorted(map(str, algorithms)))})"
+            "Δ Terms compares the terms as each algorithm writes them. The "
+            f"vocabularies of {', '.join(sorted(map(str, algorithms)))} can differ, "
+            "so one law written in two ways shows as a difference."
         )
 
 

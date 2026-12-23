@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 SERIES = ("#139d96", "#c9583f", "#6a45c0", "#b58a00")
 
+
+RUN_SERIES = (*SERIES, "#1685f3", "#e029e0", "#8e295c", "#1616f3")
+
 OBSERVED = SERIES[0]
 DISCOVERED = SERIES[1]
 
@@ -47,7 +50,7 @@ TABLE_EDGE = "#d6d5cd"
 
 ALL_TOKENS: frozenset[str] = frozenset(
     {
-        *SERIES,
+        *RUN_SERIES,
         CONTEXT,
         BAND,
         NO_DATA,

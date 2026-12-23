@@ -104,7 +104,11 @@ def _parameter(row: Mapping[str, Any]) -> ParameterField:
     )
 
 
-def _mode(row: Mapping[str, Any]) -> ModeInfo:
+def _mode(row: Mapping[str, Any], objects: set[str]) -> ModeInfo:
+
+    empty: dict[str, dict[str, Any]] = {
+        name: {} for name in row["required_params"] if name in objects
+    }
     return ModeInfo(
         name=row["name"],
         description=row["description"],
@@ -113,16 +117,26 @@ def _mode(row: Mapping[str, Any]) -> ModeInfo:
         lhs_orders=row["lhs_orders"],
         provider_kind=row["provider_kind"],
         derivative_providers=row["derivative_providers"],
+        denoise_input=row["denoise_input"],
         selected_by=row["selected_by"],
         required_params=row["required_params"],
         refused_fields=row["refused_fields"],
-        default_overrides=row["default_overrides"],
+        default_overrides={**row["default_overrides"], **empty},
+        overrides_as_group=row["overrides_as_group"],
         sketch=row["sketch"],
         selectable_from_data=row["selectable_from_data"],
     )
 
 
 def _algorithm(schema: Mapping[str, Any], *, cuda: bool) -> AlgorithmInfo:
+
+
+    passed_on = {
+        row["config_field"]: row["default"]
+        for row in schema["facade_params"]
+        if row["effect"] == "config_field"
+    }
+    objects = {f["name"] for f in schema["fields"] if f["object_fields"] is not None}
     return AlgorithmInfo(
         algorithm=schema["algorithm"],
         summary=schema["summary"],
@@ -131,8 +145,11 @@ def _algorithm(schema: Mapping[str, Any], *, cuda: bool) -> AlgorithmInfo:
         score_direction=schema["score_direction"],
         one_shot=schema["one_shot"],
         segmentation=Segmentation(**schema["segmentation"]),
-        modes=[_mode(mode) for mode in schema["modes"]],
-        fields=[_parameter(row) for row in schema["fields"]],
+        modes=[_mode(mode, objects) for mode in schema["modes"]],
+        fields=[
+            _parameter({**row, "default": passed_on.get(row["name"], row["default"])})
+            for row in schema["fields"]
+        ],
         facade_params=[
             FacadeParameter(
                 name=row["name"],

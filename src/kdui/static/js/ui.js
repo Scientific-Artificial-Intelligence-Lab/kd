@@ -63,6 +63,15 @@ export function fmtNumber(x, sig = 4) {
   return String(Number(x.toPrecision(sig)));
 }
 
+/** A relative quantity as a percentage: 0.05025 -> "5.0%", 0.0065 -> "0.65%". */
+export function fmtPercent(x) {
+  if (x === null || x === undefined) return "n/a";
+  const p = 100 * x;
+  const a = Math.abs(p);
+  if (!Number.isFinite(p) || a >= 1e5 || (a > 0 && a < 0.01)) return `${fmtNumber(p, 2)}%`;
+  return `${p.toFixed(a >= 100 ? 0 : a >= 1 ? 1 : 2)}%`;
+}
+
 /** Bytes as GiB with one decimal ("16.0 GiB"); below 1 GiB as MiB (one decimal
  *  below 10 MiB), below 1 MiB as KiB. */
 export function fmtBytes(bytes) {
@@ -168,6 +177,17 @@ export function button(label, { kind = null, small = false, onClick = null, disa
 export const linkButton = (label, hash, { kind = null, small = false } = {}) =>
   h("a", { class: ["btn", kind, small ? "small" : null].filter(Boolean).join(" "), href: hash }, label);
 
+/** A whole-number input; onValue gets the number once it is valid. */
+export function wholeNumberInput(value, onValue, label) {
+  const input = h("input", { type: "number", class: "num", step: "1", value: String(value), "aria-label": label });
+  input.addEventListener("change", () => {
+    const v = Number(input.value);
+    input.setCustomValidity(input.value !== "" && Number.isInteger(v) ? "" : "Enter a whole number.");
+    if (input.reportValidity()) onValue(v);
+  });
+  return input;
+}
+
 /** Small tag. kind: null | "ok" | "no" | "host". */
 export const tag = (text, kind = null) => h("span", { class: kind ? `tag ${kind}` : "tag" }, text);
 
@@ -249,9 +269,6 @@ export function warningBlock(warnings) {
   if (!warnings || !warnings.length) return null;
   return h("div", { class: "warning", role: "note" }, warnings.length === 1 ? warnings[0] : h("ul", { class: "warnings" }, warnings.map((w) => h("li", null, w))));
 }
-
-/** The dashed placeholder of a part that comes later (design section 4.9). */
-export const reserved = (title, text) => h("div", { class: "reserved" }, h("b", null, title), h("span", null, text));
 
 /** Copyable code block. */
 export function codeBlock(text) {
@@ -338,16 +355,56 @@ const STOP_TEXT = {
 /** Plain text of a StopReason. */
 export const stopReasonText = (reason) => (reason ? STOP_TEXT[reason] || reason : "");
 
+/** A LowpassSmoothing with every setting in which two runs can differ: "low-pass,
+ *  x 32, time window 81". The polynomial order is named where it is not kd's 3. */
+function lowpassText({ modes, axes, time_window: window, polyorder = 3 }) {
+  const kept = typeof modes === "number" ? `${modes} modes${axes ? ` along ${axes.join(", ")}` : ""}` : Object.entries(modes).map(([a, m]) => `${a} ${m}`).join(", ");
+  const order = polyorder === 3 ? "" : ` of order ${polyorder}`;
+  return `low-pass, ${kept}${window ? `, time window ${window}${order}` : ""}`;
+}
+
 /** The smoothing a fit ran with, as Prepare sets it: the request's preprocessing
- *  (low-pass or network) and kd's savgol_window parameter. null when neither. */
-export function smoothingText(smoothing, savgolWindow) {
+ *  (low-pass or network), kd's savgol_window parameter and, for a sealed run,
+ *  whether kd removed noise by itself (denoised). null when none of them. */
+export function smoothingText(smoothing, savgolWindow, denoised = false) {
   const parts = [];
-  if (smoothing && smoothing.method === "lowpass") parts.push(`low-pass, ${typeof smoothing.modes === "number" ? `${smoothing.modes} modes` : Object.entries(smoothing.modes).map(([a, m]) => `${a} ${m}`).join(", ")}`);
+  if (smoothing && smoothing.method === "lowpass") parts.push(lowpassText(smoothing));
   else if (smoothing && smoothing.method === "network") parts.push(`network smoothing, seed ${smoothing.seed}`);
   else if (smoothing) parts.push(smoothing.method);
   if (savgolWindow) parts.push(`Savitzky-Golay window ${savgolWindow}`);
+  if (denoised) parts.push("noise removed by kd.denoise");
   return parts.length ? parts.join(" and ") : null;
 }
+
+/** Beside terms that KD Studio took from the search and not from the equation. */
+export const AS_FITTED = "as the search wrote them: on this data the terms the equation shows cannot replace them";
+
+export const periodicText = (axes) => (axes.length ? `${axes.join(" and ")} periodic` : "no periodic axis");
+
+/** kd's name of the data of a run, a hash in it shortened. */
+export const dataName = (run) => run.dataset_name?.replace(/[0-9a-f]{56}(?=[0-9a-f]{8}$)/, "…") ?? "unknown data";
+
+/** The data a run was made on, by the label it is registered with here ("burgers,
+ *  5% noise"; kd's own name does not tell a noisy copy apart). A program outside the
+ *  UI names its data as it likes, so its runs are matched by the data; more than one
+ *  registered dataset can match. Without a match: dataName. datasets:
+ *  DatasetList.registered. */
+export function dataLabels(run, datasets) {
+  const own = datasets.find((d) => d.dataset_id === run.dataset_id);
+  if (own) return [own.label];
+  const same = datasets.filter((d) => d.data_key !== null && d.data_key === run.data_key);
+  const known = same.filter((d) => String(d.periodic_axes) === String(run.periodic_axes));
+  if (known.length) return [...new Set(known.map((d) => d.label))];
+  return [same.length ? `${same[0].label}, ${periodicText(run.periodic_axes)}` : dataName(run)];
+}
+
+export const dataLabel = (run, datasets) => dataLabels(run, datasets).join(" or ");
+
+/** Whether two runs may be compared. kd's fingerprint of a large field reads only a
+ *  part of the values, so two runs started here must also be on one registered dataset:
+ *  its id, made from the whole file, is in their fingerprint. */
+export const sameData = (a, b) =>
+  a.data_key === b.data_key && String(a.periodic_axes) === String(b.periodic_axes) && (a.origin !== "ui" || b.origin !== "ui" || a.loaded_fingerprint === b.loaded_fingerprint);
 
 /** A native score with its own name and direction: "-8.935 AIC (lower is better)". */
 export function nativeScore(score) {
@@ -356,11 +413,62 @@ export function nativeScore(score) {
   return h("span", { title: `${score.kind}, the algorithm's own score (${better})` }, fmtNumber(score.value), " ", h("span", { class: "note" }, `${score.kind} (${better})`));
 }
 
-/** Title of a job: "sga on burgers, seed 3407"; verification and comparison by run. */
+/** Display names of the algorithms. kd's ids stay the values of every request. */
+const METHOD_NAMES = { sga: "SGA-PDE", dlga: "DLGA-PDE", pysindy: "PySINDy", pysr: "PySR", discover: "DISCOVER", eqgpt: "EqGPT", llm4ed: "LLM4ED" };
+export const methodName = (algorithm) => METHOD_NAMES[algorithm] ?? algorithm;
+
+const SMOOTHING_NAMES = { lowpass: "low-pass", network: "smoothed by a network" };
+const PROVIDER_NAMES = { finite_diff: "finite diff.", fd2: "finite diff.", autograd: "network", none: "none" };
+
+/** How a run took its derivatives, in a few words for a table cell: "finite diff.",
+ *  "low-pass" (then finite differences), "network" (surrogate and autograd).
+ *  "denoised" (kd removed noise, then finite differences). provider is kd's name of
+ *  the derivative method. */
+export function derivativesLabel(provider, smoothing, savgolWindow, denoised = false) {
+  const smooth = smoothing ? SMOOTHING_NAMES[smoothing.method] : savgolWindow ? "Savitzky-Golay" : denoised ? "denoised" : null;
+  const own = PROVIDER_NAMES[provider] ?? provider ?? null;
+  if (smooth && provider === "autograd") return `${smooth} + network`;
+  return smooth ?? own ?? "not recorded";
+}
+
+/** The coefficient stage in a table cell. */
+export const COEFFICIENT_LABEL = { least_squares: "least sq.", weak: "weak form" };
+
+/** "low-pass · weak form": the derivatives and the coefficients of a run (RunSummary
+ *  or ComparisonRow). An imported run has no coefficient stage. */
+export function choicesText(run) {
+  const coefficients = COEFFICIENT_LABEL[run.coefficients];
+  return [
+    derivativesLabel(run.derivatives, run.preprocessing && run.preprocessing.smoothing, run.savgol_window, run.denoised),
+    coefficients && run.coefficients_refused ? `${coefficients} not available` : coefficients,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+const NO_SOLUTION = { timeout: "the solve passed its time limit", "solve-failed": "the solver stopped before the last time slice" };
+
+/** Why a ForwardErrorResult has no value, with the solver's own message. */
+export const noSolutionText = (result) => [NO_SOLUTION[result.reason] ?? result.reason, result.warning].filter(Boolean).join(": ");
+
+/** Whether a forward error was measured on the data as loaded. kd-ui 0.10.0
+ *  measured a run that smoothed its data on the smoothed copy. */
+export const onLoadedData = (result, preprocessing) => result.measured_on === "loaded" || !(preprocessing && preprocessing.smoothing);
+
+/** Whether a drop-one-term or subdomain test was computed for the terms as the search
+ *  wrote them by a version that did not say so, on a run whose equation shows others. */
+export const fromEarlierVersion = (run, verification) => verification.terms_as_fitted === null && run.fitted_terms.length > 0;
+
+export const EARLIER_VERSION = "An earlier version of KD Studio computed this for the terms as the search wrote them, not for the terms the equation shows.";
+
+/** The name of the folder an imported run was read from, given when it was added. */
+export const sourceTag = (label) => (label ? [" ", tag(label, "source")] : null);
+
+/** Title of a job: "SGA-PDE on burgers, seed 3407"; verification and comparison by run. */
 export function jobTitle(job, datasetLabel = null) {
   if (job.kind === "fit") {
     const on = datasetLabel || job.dataset_id || "a dataset";
-    return `${job.algorithm} on ${on}${job.seed !== null ? `, seed ${job.seed}` : ""}`;
+    return `${methodName(job.algorithm)} on ${on}${job.seed !== null ? `, seed ${job.seed}` : ""}`;
   }
   if (job.kind === "verify") return `Verification of ${job.run_id}`;
   return "Comparison";
@@ -388,11 +496,14 @@ export function memoryMeter(usedBytes, capBytes) {
 export function machineMemory(memory, { jobsAtATime = null } = {}) {
   const total = memory.total_bytes;
   const inUse = Math.max(0, total - memory.available_bytes);
+  // What the caps of the running jobs still hold beyond the memory they use.
+  const held = Math.max(0, total - inUse - memory.reserve_bytes - memory.admissible_bytes);
   const segments = [
     ["other", "In use now", inUse, "var(--context)"],
+    held && memory.running_cap_bytes ? ["kd", "Held for running KD jobs", held, "var(--accent)"] : null,
     ["reserve", "Kept free (reserve)", memory.reserve_bytes, "var(--axis)"],
     ["free", "Free for a new job", memory.admissible_bytes, null],
-  ];
+  ].filter(Boolean);
   const pct = (v) => `${((100 * v) / total).toFixed(2)}%`;
   const label = segments.map(([, name, v]) => `${name} ${fmtBytes(v)}`).join(", ");
   return h(
@@ -402,7 +513,7 @@ export function machineMemory(memory, { jobsAtATime = null } = {}) {
     segments.map(([, name, v, color]) =>
       h("div", { class: "legend-row" }, h("i", { style: color ? `background:${color}` : "box-shadow:inset 0 0 0 1px var(--edge)" }), h("span", null, name), h("span", null, fmtBytes(v))),
     ),
-    h("div", { class: "legend-row" }, h("i", { style: "background:var(--accent)" }), h("span", null, "Caps of running KD jobs"), h("span", null, fmtBytes(memory.running_cap_bytes))),
+    memory.running_cap_bytes ? h("div", { class: "line" }, h("span", null, "Caps of running KD jobs"), h("span", null, fmtBytes(memory.running_cap_bytes))) : null,
     h("div", { class: "line" }, h("span", null, `Total ${fmtBytes(total)}`), jobsAtATime !== null && h("span", null, `Fits at a time: ${jobsAtATime}`)),
   );
 }
@@ -473,6 +584,15 @@ function parseValue(field, raw) {
   }
 }
 
+/** The text of a value in its text input: a list by its items, anything else as shown. */
+const inputText = (field, value) => (field.json_kind.endsWith("_list") && Array.isArray(value) ? value.join(", ") : shown(value));
+
+/** Put a value into the control fieldControl() made for the field. */
+function setControl(field, control, value) {
+  if (field.json_kind === "bool") control.checked = Boolean(value);
+  else control.value = field.literal_values ? shown(value) : inputText(field, value);
+}
+
 function fieldControl(field, value, locked) {
   const kind = field.json_kind;
   const common = { name: field.name, disabled: locked, title: locked ? "Fixed for this run" : null, "aria-label": field.name };
@@ -483,9 +603,8 @@ function fieldControl(field, value, locked) {
   }
   if (kind === "bool") return h("input", { ...common, type: "checkbox", checked: Boolean(value) });
   if (kind === "dict" || kind === "object") return h("textarea", { ...common, rows: 2 }, shown(value));
-  const text = kind.endsWith("_list") && Array.isArray(value) ? value.join(", ") : shown(value);
   const numeric = kind === "int" || kind === "float";
-  return h("input", { ...common, type: "text", value: text, class: numeric ? "num" : null, inputmode: numeric ? "decimal" : null, placeholder: field.nullable ? "none" : null });
+  return h("input", { ...common, type: "text", value: inputText(field, value), class: numeric ? "num" : null, inputmode: numeric ? "decimal" : null, placeholder: field.nullable ? "none" : null });
 }
 
 /**
@@ -495,18 +614,61 @@ function fieldControl(field, value, locked) {
  *
  * opts: { values: {key: value} (initial values, by form key or field name),
  *         lockNotResumeSafe: true on a resume form (fields that are not
- *         resume_safe are disabled), resumeColumn: show "Change on resume" }
+ *         resume_safe are disabled), resumeColumn: show "Change on resume",
+ *         mode: the ModeInfo the parameters are for }
  * Form key of a field: its facade_param when set, else its name; this is the
  * kd.Model keyword that FitRequest.params expects.
  *
+ * A row is "given" when its value was entered or came with `values`. Every other
+ * row shows what kd.Model runs when the keyword is left out: the mode's
+ * default_overrides value where it has one, else the field's default. With
+ * overrides_as_group, one given field of the group returns the others to their
+ * field defaults, so their rows change with it.
+ *
  * Returns { element, values(), changes(), errors(), set(values), onChange(fn) }:
- * values() all shown fields; changes() only those that differ from the
- * default; errors() [{ key, message }] for inputs that could not be read.
+ * values() all shown fields; changes() the given ones that differ from their
+ * default, every given field of a group, and the mode's own default of a
+ * parameter it requires; errors() [{ key, message }] for inputs that could not
+ * be read.
  */
-export function schemaForm(fields, { values = {}, lockNotResumeSafe = false, resumeColumn = true } = {}) {
+export function schemaForm(fields, { values = {}, lockNotResumeSafe = false, resumeColumn = true, mode = null } = {}) {
   const visible = fields.filter((f) => f.settable_from !== "python" && f.json_kind !== null);
-  const rows = new Map(); // key -> { field, tr, control, error, value, problem }
+  const rows = new Map(); // key -> { field, tr, control, defaultCell, error, value, problem, given }
   const listeners = new Set();
+
+  const overrides = mode ? mode.default_overrides : {};
+  const overridden = (field) => field.name in overrides;
+  // Keywords of kd.Model that are no config field (generations) stay out of a group.
+  const grouped = (row) => mode !== null && mode.overrides_as_group && overridden(row.field) && row.field.settable_from !== "facade";
+  const defaultOf = (row) => {
+    if (!overridden(row.field)) return row.field.default;
+    const released = grouped(row) && [...rows.values()].some((other) => other !== row && other.given && grouped(other));
+    return released ? row.field.default : overrides[row.field.name];
+  };
+  // Entering a grouped field changes the others even at its default value.
+  const sent = (row) => row.given && (grouped(row) || !same(row.value, defaultOf(row)));
+  // kd.Model runs the mode only when it is given the parameters the mode requires.
+  const required = (row) => overridden(row.field) && mode.required_params.includes(row.field.name);
+
+  /** After a change: the rows that are not given follow their default. */
+  const refresh = () => {
+    for (const row of rows.values()) {
+      const value = defaultOf(row);
+      if (!row.given) {
+        setControl(row.field, row.control, value);
+        read(row);
+      }
+      const reset = sent(row) && overridden(row.field) && !row.control.disabled;
+      row.defaultCell.replaceChildren(shown(value) || '""', ...(reset ? [" ", button("reset", { small: true, title: "Use the default again", onClick: () => release(row) })] : []));
+      row.tr.classList.toggle("changed", row.problem === null && sent(row));
+      row.tr.classList.toggle("invalid", row.problem !== null);
+    }
+  };
+  const release = (row) => {
+    row.given = false;
+    refresh();
+    for (const fn of listeners) fn();
+  };
 
   const read = (row) => {
     const { field, control } = row;
@@ -517,29 +679,31 @@ export function schemaForm(fields, { values = {}, lockNotResumeSafe = false, res
     } catch (err) {
       row.problem = err.message;
     }
-    row.tr.classList.toggle("changed", row.problem === null && !same(row.value, field.default));
-    row.tr.classList.toggle("invalid", row.problem !== null);
     row.error.textContent = row.problem || "";
   };
 
   const makeRow = (field) => {
     const key = formKey(field);
-    const initial = key in values ? values[key] : field.name in values ? values[field.name] : field.default;
+    const name = [key, field.name].find((n) => n in values);
+    const initial = name === undefined ? field.default : values[name];
     const locked = lockNotResumeSafe && field.resume_tier !== "resume_safe";
     const control = fieldControl(field, initial, locked);
     const error = h("span", { class: "field-error" });
+    const defaultCell = h("td", { class: "def" });
     const tr = h(
       "tr",
       { class: locked ? "off" : null },
       h("td", { class: "name" }, key),
       h("td", null, control, error),
-      h("td", { class: "def" }, shown(field.default) || '""'),
+      defaultCell,
       resumeColumn ? h("td", null, RESUME_TEXT[field.resume_tier] || field.resume_tier) : null,
       h("td", { class: "desc" }, field.description || ""),
     );
-    const row = { field, tr, control, error, value: initial, problem: null };
+    const row = { field, tr, control, defaultCell, error, value: initial, problem: null, given: name !== undefined };
     control.addEventListener(field.json_kind === "bool" || field.literal_values ? "change" : "input", () => {
+      row.given = true;
       read(row);
+      refresh();
       for (const fn of listeners) fn();
     });
     rows.set(key, row);
@@ -568,11 +732,13 @@ export function schemaForm(fields, { values = {}, lockNotResumeSafe = false, res
     more.length ? h("details", null, h("summary", null, `More parameters (${more.length})`), tableOf(more)) : null,
   );
 
+  refresh();
+
   const collect = (onlyChanged) => {
     const out = {};
     for (const [key, row] of rows) {
       if (row.problem !== null || row.control.disabled) continue;
-      if (onlyChanged && same(row.value, row.field.default)) continue;
+      if (onlyChanged && !sent(row) && !required(row)) continue;
       out[key] = row.value;
     }
     return out;
@@ -587,15 +753,11 @@ export function schemaForm(fields, { values = {}, lockNotResumeSafe = false, res
       for (const [key, value] of Object.entries(newValues)) {
         const row = rows.get(key);
         if (!row) continue;
-        const replacement = fieldControl(row.field, value, row.control.disabled);
-        row.control.replaceWith(replacement);
-        replacement.addEventListener(row.field.json_kind === "bool" || row.field.literal_values ? "change" : "input", () => {
-          read(row);
-          for (const fn of listeners) fn();
-        });
-        row.control = replacement;
+        setControl(row.field, row.control, value);
+        row.given = true;
         read(row);
       }
+      refresh();
     },
     onChange(fn) {
       listeners.add(fn);

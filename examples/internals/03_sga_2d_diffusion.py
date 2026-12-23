@@ -176,7 +176,7 @@ def main() -> None:
     result = runner.run(components)
 
     logger.info("--- Result ---")
-    logger.info("Best expression: %s", result.best_expression)
+    logger.info("Equation: %s", result.equation)
     logger.info("Best AIC: %.4f", result.best_score)
     final = result.final_eval
     logger.info("MSE: %.6e", final.mse)

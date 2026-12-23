@@ -17,6 +17,9 @@ export const JOBS_CHANGED = "kd:jobs-changed";
 /** Window event the shell sends each time it has read GET /system; detail: SystemInfo. */
 export const SYSTEM_READ = "kd:system-read";
 
+/** Window event the shell sends each time it has read GET /jobs; detail: JobSummary[]. */
+export const JOBS_READ = "kd:jobs-read";
+
 const API_BASE = new URL("api/v1/", document.baseURI);
 
 /** An error answer of the API (an ErrorResponse) or a failed request. */

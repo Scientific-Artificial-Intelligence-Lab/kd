@@ -491,6 +491,7 @@ def integrate_pde(
     method: str = DEFAULT_METHOD,
     max_step: float | None = None,
     deadline: float | None = None,
+    plain_powers: bool = False,
 ) -> IntegrationResult:
 
     if dataset.topology != DataTopology.GRID:
@@ -562,7 +563,7 @@ def integrate_pde(
         )
 
 
-    registry = FunctionRegistry.create_default()
+    registry = FunctionRegistry.create_default(plain_powers=plain_powers)
     classification, rejection = _classify_rhs(parsed.tree, dataset, registry)
     if classification is None:
         return IntegrationResult(success=False, warning=rejection or "")

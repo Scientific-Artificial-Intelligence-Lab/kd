@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sail-kd"
-version = "0.10.0"
+version = "0.11.0"
 description = "KD — An open-source platform for knowledge discovery, powered by the Scientific Artificial Intelligence Lab (SAIL)."
 readme = "README.md"
 license = {text = "Apache-2.0"}
@@ -27,7 +27,7 @@ dependencies = [
     "numpy>=1.24",
     "sympy>=1.12",
     "scipy>=1.10",
-    "matplotlib>=3.10.8",
+    "matplotlib>=3.10",
     "jinja2>=3.1.6",
     # XLSX ingress (PDEDataset.from_xlsx + the EqGPT steady loaders). openpyxl
     # (not pandas) is a core dep by user decision (arch041 step 3c1): from_xlsx
@@ -64,7 +64,7 @@ dependencies = [
     # scheduler both read them (KD-WEB-UI, 2026-11-06 ruling). Core, not part of
     # the ``ui`` extra, because the supervisor lives in ``kd.harness``; psutil
     # ships binary wheels on every target platform.
-    "psutil>=6.0",
+    "psutil>=5.9",
 ]
 
 [project.scripts]

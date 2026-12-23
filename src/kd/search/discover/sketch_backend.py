@@ -139,6 +139,23 @@ def _assert_operator_clauses_generable(sketch: Sketch, operators: list[str]) -> 
             )
 
 
+def _assert_axes_clauses_generable(sketch: Sketch, library: LibraryConfig) -> None:
+    derivatives = map(DIFF_OPERATOR_PATTERN.fullmatch, library.operators)
+    served = {match.group(2) for match in derivatives if match is not None}
+    served.update(library.coord_vars)
+    for hole in sketch.holes:
+        clause = hole.constraint.axes
+        if clause is None or clause <= served:
+            continue
+        raise ValueError(
+            f"DISCOVER hole {hole.id!r} axes clause {sorted(clause)!r} names "
+            f"{sorted(clause - served)!r}, which no configured token carries "
+            f"(config.library.coord_vars={library.coord_vars!r}, "
+            f"operators={library.operators!r}); pass a library that has each "
+            "name in coord_vars, or drop it from the clause"
+        )
+
+
 def _effective_cap(
     sketch: Sketch, anchors: tuple[TermFeatures, ...], config_cap: int | None
 ) -> tuple[int | None, int | None]:
@@ -425,8 +442,8 @@ def _notes(
         "token narrowing bounds generation; the evaluator gate refuses, before "
         "scoring, any term outside the sketch vocabulary, any term on a pinned "
         "law key, any term sharing a jet monomial with a pin or an anchor (so "
-        "no generated term spells or carries an anchored column), and any "
-        "other term no hole admits",
+        "no generated term spells or carries an anchored column), any term too "
+        "long to be checked for one, and any other term no hole admits",
         f"max_diff_order effective={effective} (config={config.max_diff_order}, "
         f"sketch={sketch_cap})",
     ]
@@ -507,6 +524,7 @@ def compile_for_discover(sketch: Sketch, config: DiscoverConfig) -> DiscoverComp
     )
     reserved = _reserved_monomials(sketch)
     _assert_operator_clauses_generable(sketch, config.library.operators)
+    _assert_axes_clauses_generable(sketch, config.library)
     effective, sketch_cap = _effective_cap(sketch, anchors, config.max_diff_order)
     admitted = _admitted_names(sketch, anchors)
     dropped: list[tuple[str, str]] = []

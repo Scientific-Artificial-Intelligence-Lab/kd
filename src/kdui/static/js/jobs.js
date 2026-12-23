@@ -6,6 +6,9 @@
 import { JOBS_CHANGED, TERMINAL_STATES, get, pollEvery, post } from "./api.js";
 import {
   button,
+  choicesText,
+  dataLabel as labelOfData,
+  dataLabels,
   elapsedSeconds,
   emptyState,
   errorState,
@@ -22,18 +25,20 @@ import {
   loadingState,
   machineMemory,
   memoryMeter,
+  methodName,
   nativeScore,
   pageHead,
   panel,
   replaceRoute,
-  schemaForm,
+  sameData,
   statusBadge,
   stopReasonText,
+  sourceTag,
   table,
   toast,
   warningBlock,
 } from "./ui.js";
-import { iterationBudget, iterationUnit, killJob, loadDatasetLabels, loadSnapshot, stopJob } from "./run.js";
+import { EMPTY_BUDGET, datasetLabels, iterationUnit, killJob, loadDatasets, loadSnapshot, resumeParameters, segmentBudget, stopJob } from "./run.js";
 
 let page = null;
 
@@ -69,6 +74,7 @@ export async function mount(container, params) {
     sources: null,
     foldersList: null,
     snapshot: null,
+    datasets: [],
     labels: new Map(),
     selected: new Set(),
     filters: { status: "all", algorithm: "all", dataset: "all", origin: "all" },
@@ -76,10 +82,11 @@ export async function mount(container, params) {
     historyKey: null,
     resumeRun: params.resume || null,
   };
-  const [snapshot, labels] = await Promise.all([loadSnapshot(), loadDatasetLabels()]);
+  const [snapshot, datasets] = await Promise.all([loadSnapshot(), loadDatasets()]);
   if (!page || page.container !== container) return;
   page.snapshot = snapshot;
-  page.labels = labels;
+  page.datasets = datasets;
+  page.labels = datasetLabels(datasets);
   page.poll = pollEvery(refreshJobs, {
     interval: 2000,
     onError: (err) => {
@@ -189,7 +196,7 @@ function renderFolders() {
       h(
         "li",
         null,
-        h("span", null, h("span", { class: "path" }, s.path), h("span", { class: "src" }, `added ${fmtTime(s.imported_at)}; read in place, nothing is copied`)),
+        h("span", null, h("span", { class: "path" }, s.path), sourceTag(s.label), h("span", { class: "src" }, `added ${fmtTime(s.imported_at)}; read in place, nothing is copied`)),
         h("span", null, `${s.n_runs} run${s.n_runs === 1 ? "" : "s"}${s.n_unsealed ? `, ${s.n_unsealed} unsealed` : ""}`),
       ),
     ),
@@ -199,6 +206,7 @@ function renderFolders() {
 /** The folders panel once: its list is redrawn, the path input is kept. */
 function buildFolders() {
   const input = h("input", { type: "text", placeholder: "/path/to/a/folder/of/kd/runs", "aria-label": "Folder of runs" });
+  const label = h("input", { type: "text", class: "source-name", placeholder: "Name, e.g. the program", "aria-label": "Name of the source" });
   const add = button("Add folder", {
     small: true,
     onClick: async () => {
@@ -207,9 +215,10 @@ function buildFolders() {
         toast("Type the path of a folder of kd runs first.", "warn");
         return;
       }
-      const source = await post("/history/sources", { path });
+      const source = await post("/history/sources", { path, label: label.value.trim() || null });
       toast(`Added ${source.path}: ${source.n_runs} run${source.n_runs === 1 ? "" : "s"} found.`);
       input.value = "";
+      label.value = "";
       loadSources();
       loadRuns();
     },
@@ -218,8 +227,8 @@ function buildFolders() {
   page.slots.folders.replaceChildren(
     h("header", null, h("h2", null, "Run folders")),
     page.foldersList,
-    h("div", { class: "addfolder" }, input, add),
-    h("p", { class: "note", style: "margin-top:.4rem" }, "A folder of runs written by a script, a notebook, kd-agent or kd-bench is added once and remembered."),
+    h("div", { class: "addfolder" }, input, label, add),
+    h("p", { class: "note", style: "margin-top:.4rem" }, "A folder of runs written by a script, a notebook or kd-agent is added once and remembered. Its name marks the runs in lists and comparisons; add the folder again with another name to rename it."),
   );
 }
 
@@ -334,7 +343,7 @@ function renderHistory() {
   const f = page.filters;
   const shown = runs.filter((r) => {
     const [status] = runStatus(r);
-    return (f.status === "all" || status === f.status) && (f.algorithm === "all" || r.algorithm === f.algorithm) && (f.dataset === "all" || r.dataset_name === f.dataset) && (f.origin === "all" || r.origin === f.origin);
+    return (f.status === "all" || status === f.status) && (f.algorithm === "all" || r.algorithm === f.algorithm) && (f.dataset === "all" || dataLabels(r, page.datasets).includes(f.dataset)) && (f.origin === "all" || r.origin === f.origin);
   });
   const options = (values) => ["all", ...[...new Set(values.filter((v) => v !== null && v !== undefined))].sort()];
   const select = (label, name, values, text = (v) => v) =>
@@ -353,8 +362,7 @@ function renderHistory() {
     kind: "primary",
     disabled: selected.length < 2,
     onClick: () => {
-      const names = new Set(selected.map((r) => r.dataset_name));
-      if (names.size > 1) toast("The selected runs are on different datasets; the comparison groups runs by dataset.", "warn");
+      if (selected.some((a) => selected.some((b) => !sameData(a, b)))) toast("The selected runs are on different datasets; the comparison groups runs by dataset.", "warn");
       go("compare", null, { runs: selected.map((r) => r.run_id).join(",") });
     },
   });
@@ -362,8 +370,8 @@ function renderHistory() {
     "div",
     { class: "runs-filters" },
     select("Status", "status", options(runs.map((r) => runStatus(r)[0]))),
-    select("Algorithm", "algorithm", options(runs.map((r) => r.algorithm))),
-    select("Dataset", "dataset", options(runs.map((r) => r.dataset_name))),
+    select("Method", "algorithm", options(runs.map((r) => r.algorithm)), methodName),
+    select("Dataset", "dataset", options(runs.flatMap((r) => dataLabels(r, page.datasets)))),
     select("Started from", "origin", ["all", "ui", "imported"], (v) => (v === "ui" ? "this UI" : "an added folder")),
     compare,
   );
@@ -384,8 +392,8 @@ function renderHistory() {
     },
     { label: "Status", render: (r) => { const [, badge, note] = runStatus(r); return [badge, note ? h("span", { class: "why" }, note) : null]; } },
     { label: "Run", render: (r) => [h("a", { href: runLink(r), class: "mono" }, r.run_id), r.kd_run_id && r.kd_run_id !== r.run_id ? h("span", { class: "why mono" }, r.kd_run_id) : null, lineageNote(r)] },
-    { label: "Algorithm, data, seed", render: (r) => (r.algorithm ? `${r.algorithm} on ${r.dataset_name || "unknown data"}${r.seed !== null ? `, seed ${r.seed}` : ""}` : h("span", { class: "note" }, "not recorded")) },
-    { label: "Started", render: (r) => [r.created_at ? fmtTime(r.created_at) : h("span", { class: "note" }, "unknown"), h("span", { class: "why" }, originText(r))] },
+    { label: "Method, data, seed", render: (r) => [r.algorithm ? `${methodName(r.algorithm)} on ${dataLabel(r)}${r.seed !== null ? `, seed ${r.seed}` : ""}` : h("span", { class: "note" }, "not recorded"), sourceTag(r.source_label), r.algorithm ? h("span", { class: "why", title: r.coefficients_refused }, choicesText(r)) : null] },
+    { label: "Started", render: (r) => [r.created_at ? fmtTime(r.created_at) : h("span", { class: "note" }, "unknown"), h("span", { class: "why path" }, originText(r))] },
     { label: "Native score", render: (r) => (r.native_score ? nativeScore(r.native_score) : h("span", { class: "note" }, "none")) },
     { label: "Own nmse", num: true, render: (r) => (r.nmse !== null ? fmtNumber(r.nmse) : h("span", { class: "note" }, "n/a")) },
     { label: "Actions", render: (r) => h("div", { class: "runs-actions" }, historyActions(r)) },
@@ -397,6 +405,8 @@ function renderHistory() {
     h("p", { class: "note", style: "margin-top:.4rem" }, "Native score and nmse are each run's own values, measured as its algorithm measures them; native scores of different kinds are not comparable. Compare re-measures the selected runs in one shared frame."),
   );
 }
+
+const dataLabel = (run) => labelOfData(run, page.datasets);
 
 function runLink(run) {
   const job = jobOfRun(run);
@@ -415,7 +425,7 @@ function lineageNote(run) {
 function originText(run) {
   if (run.origin === "ui") return "from this page";
   const source = page.sources ? page.sources.find((s) => s.source_id === run.source_id) : null;
-  return source ? `from ${source.path}` : "from an added folder";
+  return source && !source.label ? `from ${source.path}` : "from an added folder";
 }
 
 function historyActions(run) {
@@ -469,7 +479,7 @@ async function showResume(runId) {
     return;
   }
   if (!page || page.resumeRun !== runId) return;
-  const title = run.algorithm ? `Resume ${run.algorithm} on ${run.dataset_name || "unknown data"}${run.seed !== null ? `, seed ${run.seed}` : ""}` : `Resume ${runId}`;
+  const title = run.algorithm ? `Resume ${methodName(run.algorithm)} on ${dataLabel(run)}${run.seed !== null ? `, seed ${run.seed}` : ""}` : `Resume ${runId}`;
   if (!checkpoints.resumable || !checkpoints.checkpoints.length) {
     slot.replaceChildren(
       sectionTitle(title, run.run_id),
@@ -508,8 +518,7 @@ function resumeForm(run, checkpoints) {
   );
   // The iteration budget of the resumed segment (counted from zero).
   const budgetParam = algo ? algo.facade_params.find((p) => p.effect === "max_iterations") : null;
-  const original = iterationBudget(run.request, algo);
-  const budget = budgetParam ? h("input", { type: "number", class: "num", min: "1", step: "1", value: original !== null ? String(original) : String(budgetParam.default) }) : null;
+  const budget = budgetParam ? h("input", { type: "number", class: "num", min: "1", step: "1", value: segmentBudget(run, algo) ?? "", placeholder: EMPTY_BUDGET }) : null;
   const reseed = h("input", { type: "checkbox" });
   const seed = h("input", { type: "number", class: "num", step: "1", value: run.seed !== null ? String(run.seed + 1) : "0", disabled: true });
   reseed.addEventListener("change", () => (seed.disabled = !reseed.checked));
@@ -525,9 +534,7 @@ function resumeForm(run, checkpoints) {
     h("div", { class: "row" }, h("label", null, "Time budget (s) ", maxSeconds), h("label", null, "Hard time limit (s) ", hardSeconds), h("label", null, "Memory cap (GiB) ", capGiB)),
     h("p", { class: "note" }, "Resuming writes a new run whose record names this run as its parent. This run stays as it is."),
   );
-  const initial = { ...(run.config || {}), ...(run.request ? run.request.params : {}) };
-  const form = algo ? schemaForm(algo.fields, { values: initial, lockNotResumeSafe: true }) : null;
-  const before = form ? form.values() : {};
+  const form = algo ? resumeParameters(run, algo, checkpoints.kept_params) : null;
   const submit = button("Queue resumed run", {
     kind: "primary",
     onClick: async () => {
@@ -535,10 +542,7 @@ function resumeForm(run, checkpoints) {
         toast(form.errors().map((e) => `${e.key}: ${e.message}`).join("; "), "error");
         return;
       }
-      const params = {};
-      if (form) {
-        for (const [key, value] of Object.entries(form.values())) if (JSON.stringify(value) !== JSON.stringify(before[key])) params[key] = value;
-      }
+      const params = form ? form.changes() : {};
       if (budget && budget.value !== "") params[budgetParam.name] = Number(budget.value);
       const body = {
         iteration: chosen === list[0].iteration ? null : chosen,

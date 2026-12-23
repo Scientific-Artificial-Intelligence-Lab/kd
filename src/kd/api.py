@@ -7,7 +7,7 @@ evaluator + derivative provider + plugin + runner) into an sklearn-style
 
 Example:
     >>> import kd
-    >>> m = kd.Model(algorithm="sga", generations=50, population=20)
+    >>> m = kd.Model(algorithm="sga", generations=50, population=40)
     >>> m.fit(dataset)
     >>> print(m.result_.equation, m.best_score_)
 """
@@ -22,7 +22,9 @@ import json
 import logging
 import time
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import torch
@@ -37,6 +39,13 @@ from kd.core.platform.requirements import resolve_derivative_requirements
 from kd.core.platform.sketch_compile import SKETCH_CONFIG_KEY
 from kd.core.verify import VerifyPolicy
 from kd.data import savgol_smooth
+from kd.data.denoising import (
+    DENOISE_CONFIG_KEY,
+    DENOISE_METHOD,
+    Denoising,
+    NoisyDataWarning,
+    denoise,
+)
 from kd.data.derivatives import derivative_provider, derivative_providers
 from kd.data.regression import TabularDataset
 from kd.data.schema import (
@@ -112,7 +121,7 @@ from kd.search.resume_policy import check_resume_config
 from kd.search.run_dir import CHECKPOINTS_DIRNAME, run_id_of_run_dir
 from kd.search.runner import ExperimentRunner
 from kd.search.sga import SGAConfig
-from kd.viz.equation_display import expression_display
+from kd.viz.equation_display import expression_display, text_display
 from kd.viz.report import ReportResult
 
 if TYPE_CHECKING:
@@ -186,8 +195,11 @@ _UNSET: Any = object()
 
 
 _DEFAULT_GENERATIONS = 50
+
+
+_DEFAULT_GENERATIONS_BY_ALGORITHM: dict[str, int] = {"discover": 100}
 _DEFAULT_SMALL_TERM_RTOL = 0.0
-_DEFAULT_POPULATION = 20
+_DEFAULT_POPULATION = 40
 _DEFAULT_DEPTH = 4
 _DEFAULT_WIDTH = 5
 _DEFAULT_AIC_RATIO = 1.0
@@ -215,6 +227,7 @@ _GENERATIONS_INTO_CONFIG = frozenset({"pysr"})
 
 _FACADE_PARAM_DEFAULTS: dict[str, Any] = {
     "generations": _DEFAULT_GENERATIONS,
+    "denoise": True,
     "savgol_window": 0,
     "small_term_rtol": _DEFAULT_SMALL_TERM_RTOL,
     "population": _DEFAULT_POPULATION,
@@ -233,11 +246,44 @@ _FACADE_PARAM_LEGACY: dict[tuple[str, str], Any] = {
     ("dlga", "derivatives"): "autograd",
 }
 
+_PIPELINE_PARAM_LEGACY: dict[str, Any] = {"denoise": False}
+
 
 _PIPELINE_PARAM_EFFECTS: dict[str, str] = {
+    "denoise": "preprocessing",
     "savgol_window": "preprocessing",
     "small_term_rtol": "answer_selection",
 }
+
+
+def _default_budget(
+    name: str,
+    algorithm: str,
+    topology: DataTopology | None = None,
+    given: object = None,
+) -> int:
+    """The ``generations`` or ``population`` an omitted argument stands for.
+
+    ``topology`` is the data layout of a fit and ``given`` holds the config fields
+    of the call as attributes: the mode these two select may declare its own
+    number. Without a topology, as before a fit, this is the published default.
+    """
+    if topology is not None:
+        key = "num" if name == "population" else name
+        for mode in plugin_class(algorithm).descriptor.modes:
+            if (
+                topology in mode.topologies
+                and key in mode.default_overrides
+                and all(
+                    getattr(given, field, value) == value
+                    for field, value in mode.config_values.items()
+                )
+            ):
+                declared: int = mode.default_overrides[key]
+                return declared
+    if name == "population":
+        return _DEFAULT_POPULATION
+    return _DEFAULT_GENERATIONS_BY_ALGORITHM.get(algorithm, _DEFAULT_GENERATIONS)
 
 
 def _facade_param_rows(algorithm: str) -> list[dict[str, Any]]:
@@ -245,9 +291,9 @@ def _facade_param_rows(algorithm: str) -> list[dict[str, Any]]:
 
     Mapped parameters report ``config_field`` from ``facade_mapped(algorithm)``.
     An unmapped ``generations`` reports ``unused`` on a one-shot plugin and
-    ``max_iterations`` otherwise. Every algorithm also exposes ``savgol_window``
-    for preprocessing and ``small_term_rtol`` for final-answer selection;
-    neither maps to a plugin config field.
+    ``max_iterations`` otherwise. Every algorithm also exposes ``denoise`` and
+    ``savgol_window`` for preprocessing and ``small_term_rtol`` for
+    final-answer selection; none maps to a plugin config field.
     """
     into_config = {
         facade_name: field_name
@@ -268,6 +314,9 @@ def _facade_param_rows(algorithm: str) -> list[dict[str, Any]]:
         for mode in modes
         if "derivatives" in mode.selected_by
     )
+    legacy = _FACADE_PARAM_LEGACY | {
+        (algorithm, param): value for param, value in _PIPELINE_PARAM_LEGACY.items()
+    }
     rows: list[dict[str, Any]] = []
     for name in sorted(names):
         field_name = into_config.get(name)
@@ -281,19 +330,21 @@ def _facade_param_rows(algorithm: str) -> list[dict[str, Any]]:
             effect = "unused"
         else:
             effect = "max_iterations"
-        default = (
-            platform_modes[0].provider_kind
-            if name == "derivatives" and platform_modes
-            else _FACADE_PARAM_DEFAULTS[name]
-        )
+        default: Any
+        if name == "derivatives" and platform_modes:
+            default = platform_modes[0].provider_kind
+        elif name == "generations":
+            default = _default_budget(name, algorithm)
+        else:
+            default = _FACADE_PARAM_DEFAULTS[name]
         rows.append(
             {
                 "name": name,
                 "kind": type(default).__name__,
                 "default": default,
                 "legacy": (
-                    {"value": _FACADE_PARAM_LEGACY[(algorithm, name)]}
-                    if (algorithm, name) in _FACADE_PARAM_LEGACY
+                    {"value": legacy[(algorithm, name)]}
+                    if (algorithm, name) in legacy
                     else None
                 ),
                 "literal_values": [
@@ -308,6 +359,55 @@ def _facade_param_rows(algorithm: str) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+
+
+
+_NOISE_THAT_CAN_CHANGE_THE_LAW = 0.015
+
+
+def _noise_to_check(found: Denoising | None) -> float | None:
+    """The highest noise level found, if the law can be wrong because of it."""
+    if found is None:
+        return None
+    highest = max(field.noise_level for field in found.fields.values())
+    return highest if highest >= _NOISE_THAT_CAN_CHANGE_THE_LAW else None
+
+
+def _denoising_message(found: Denoising) -> str:
+    """The text of the ``NoisyDataWarning`` for a denoised fit."""
+    removed = "; ".join(
+        f"field {name!r}: noise {100 * field.noise_level:.2g} % of its standard "
+        "deviation, variations shorter than "
+        + ", ".join(f"{cut:.0f} points in {axis}" for axis, cut in field.cutoff.items())
+        + " suppressed"
+        for name, field in found.fields.items()
+    )
+    advice = (
+        "At this noise level the equation can have wrong terms or wrong "
+        "coefficients. Try a second search that takes its derivatives from a "
+        "neural network (about 10 minutes with 4 CPU threads; about 20 seconds on an "
+        'A100 with device="cuda"): '
+        "from dataclasses import replace; "
+        "recipe = replace(kd.models.DLGA_NN_1, max_epochs=5000); "
+        "smooth = kd.network_smooth(dataset, recipe=recipe, seed=0); "
+        'second = kd.Model(algorithm="sga", seed=0).fit(smooth.dataset). '
+        "Or use DISCOVER's network mode (15 to 60 minutes on a 1-D grid): second = "
+        'kd.Model(algorithm="discover", pinn={}, seed=0).fit(dataset). '
+        "Then compare the two equations with kd.forward_error on "
+        "model.denoising_.dataset. All steps, with a refit of the coefficients, and "
+        "results by noise level: "
+        "https://scientific-artificial-intelligence-lab.github.io/kd/data/noise/. "
+        if _noise_to_check(found) is not None
+        else ""
+    )
+    return (
+        f"dataset {found.dataset.name!r} is noisy, and this fit searches a "
+        f"denoised copy ({removed}). {advice}The copy is model.denoising_.dataset; "
+        "scores, metrics and figures refer to it. Pass denoise=False to search "
+        "the data as given."
+    )
 
 
 def _check_resume_dataset(
@@ -340,6 +440,48 @@ def _check_resume_dataset(
             "Search state (scores, best, population) is priced on the data it "
             "was searched against; resume onto the original dataset, or start "
             "a fresh fit on this one."
+        )
+
+
+def _recorded_denoising(
+    payload: Mapping[str, Any], dataset_fingerprint: str
+) -> Mapping[str, Any] | None:
+    """The denoising to repeat on a resume: what the checkpoint did to these data.
+
+    ``None`` when the checkpoint searched other data, searched the data as given
+    or used another method. The fit then looks for noise itself, and the resume
+    guards refuse what differs.
+    """
+    config = payload.get("config") or {}
+    recorded: Mapping[str, Any] | None = config.get(DENOISE_CONFIG_KEY)
+    if (
+        recorded is None
+        or recorded["method"] != DENOISE_METHOD
+        or payload.get("dataset_fingerprint") != dataset_fingerprint
+    ):
+        return None
+    return recorded
+
+
+def _require_listed_checkpoint(resume_path: Path) -> None:
+    """Refuse a file that the manifest of its directory does not list."""
+
+
+
+
+
+
+
+    manifest_parent = resume_path.parent
+    if not (manifest_parent / MANIFEST_FILENAME).exists():
+        return
+    entries = load_checkpoint_manifest(manifest_parent)
+    if resume_path.name not in {entry.filename for entry in entries}:
+        raise CheckpointManifestError(
+            f"{resume_path.name!r} is not listed in the checkpoint "
+            f"manifest at {manifest_parent}; a controller must "
+            "select a resumable checkpoint via the manifest "
+            "(charter §4.3), not by naming an unlisted file."
         )
 
 
@@ -413,6 +555,7 @@ _DIGEST_MODE_KEYS = (
     "order_params",
     "required_params",
     "default_overrides",
+    "overrides_as_group",
     "refused_fields",
     "field_names",
     "field_counts",
@@ -421,6 +564,7 @@ _DIGEST_MODE_KEYS = (
     "names_from",
     "selectable_from_data",
     "selector",
+    "denoise_input",
 )
 
 
@@ -601,11 +745,11 @@ class _ProgressPrinter:
     """RunnerCallback that prints per-iteration progress to stdout.
 
     Prints ``[kd] Generation N/M | best <metric>=... | expr=...`` with an
-    algorithm-aware metric label. Emits a final ``[kd] Done.`` line when the
-    search loop COMPLETED, and nothing at all when it crashed (see
-    ``on_experiment_end_status``). ``M`` is the run's EFFECTIVE iteration count
-    (1 for a one-shot plugin), not the requested ``generations``, which for a
-    one-shot run would advertise iterations the runner never drives.
+    algorithm-aware metric label. ``Model.fit`` ends a completed run with
+    ``print_result``, the ``[kd] Done.`` line; a run that raised gets none.
+    ``M`` is the run's EFFECTIVE iteration count (1 for a one-shot plugin), not
+    the requested ``generations``, which for a one-shot run would advertise
+    iterations the runner never drives.
 
     This is the one DECORATIVE callback in the facade's list, and the only one
     that absorbs a failure of its own: the harness pins ``verbose=False`` on
@@ -654,37 +798,45 @@ class _ProgressPrinter:
         )
 
     def on_experiment_end(self, algorithm: SearchAlgorithm) -> None:
-        """Print final summary line (direct / manual finalize path)."""
-        self.on_experiment_end_status(algorithm, crashed=False)
+        """No-op: the final equation does not exist yet, see ``print_result``."""
 
-    def on_experiment_end_status(
-        self, algorithm: SearchAlgorithm, *, crashed: bool
+    def print_result(
+        self, result: ExperimentResult, *, noise: float | None = None
     ) -> None:
-        """Print the final summary line, or nothing when the loop crashed.
+        """Print the closing line with the final equation.
 
-        Optional extension member (G2c §3.2) dispatched by the runner's
-        finalize seam. ``crashed`` is checked BEFORE any algorithm read: a run
-        that unwound on an exception has no completed search to summarize (its
-        traceback is the message), and the algorithm that just failed is the
-        last object to interrogate for a headline.
+        The score is the search's and belongs to ``best_expression``, which can
+        hold terms the final equation leaves out, so it is named before the
+        equation and not beside it. ``noise`` is the level at which the
+        ``NoisyDataWarning`` said that the equation can be wrong; the line
+        repeats it, because the warning stands far above, before the search.
         """
-        if crashed:
+        if result.equation is None and not result.best_expression:
+            self._emit(f"{_PROGRESS_PREFIX} Done. No equation was found.")
             return
-        label = _score_label(algorithm)
+        display = text_display(result)
+        if not display.degraded:
+            answer = f"Equation: {display.text}"
+        elif display.is_math:
+            answer = f"No equation to show; best expression: {display.text}"
+        else:
+            answer = f"Equation {display.text}: {display.note}"
+        if noise is not None:
+            answer += (
+                f". The data are noisy ({100 * noise:.2g} %): check this result as "
+                "the NoisyDataWarning above describes."
+            )
         self._emit(
-            f"{_PROGRESS_PREFIX} Done. Best: "
-            f"{expression_display(algorithm.best_expression).text} "
-            f"({label}={algorithm.best_score:.4g})"
+            f"{_PROGRESS_PREFIX} Done. "
+            f"Best {result.score_kind}={result.best_score:.4g}. {answer}"
         )
 
     def _emit(self, line: str) -> None:
         """Write one ALREADY-RENDERED line, muting the printer if stdout fails.
 
         The caller renders, so an algorithm property or label lookup that
-        raises is still a real failure and keeps its normal fate: raised from
-        the iteration path it aborts the run, raised from the finalize path the
-        runner isolates it onto ``ExperimentResult.finalize_failures`` like any
-        other teardown failure. Only the write itself is inside the ``try``.
+        raises on the iteration path is still a real failure and aborts the
+        run. Only the write itself is inside the ``try``.
         ``flush=True`` is what brings a closed pipe's ``BrokenPipeError`` here
         instead of leaving it to surface at an arbitrary later write or at
         interpreter shutdown; note that a broken pipe still costs the process
@@ -735,6 +887,27 @@ class Model:
     into a single class with sklearn-style ``.fit()`` and trailing-underscore
     post-fit attributes (``best_expr_``, ``best_score_``, ``result_``).
 
+    ``model = kd.Model(algorithm="sga", seed=0).fit(dataset)`` searches, and
+    ``model.result_.equation`` is the answer. ``"sga"``, ``"discover"`` and
+    ``"pysindy"`` are the first choice for a grid (seconds to a few minutes in 1-D),
+    ``"pysindy"`` for two spatial axes. An answer is checked in two ways: another
+    algorithm finds the same equation, and the integrated equation reproduces the
+    data, which ``model.report("out")`` shows and ``kd.forward_error`` returns as a
+    number (0.0002 to 0.018 for the right equations of five clean bundled datasets)::
+
+        law = model.result_.equation.terms
+        data = model.denoising_.dataset if model.denoising_ else dataset
+        terms, coefficients = [t for t, _ in law], [float(c.value) for _, c in law]
+        kd.forward_error(data, terms, coefficients).value
+
+    When the checks fail, change ``seed``, ``generations`` or ``algorithm``, and drop
+    very small terms with ``small_term_rtol=1e-3``. A left-hand side ``u_tt`` needs
+    ``target_lhs_order=2``. From about 1.5 % noise on, compare the answer with a
+    search that takes its derivatives from a neural network: on the values of
+    ``kd.network_smooth`` (about 10 minutes with 4 CPU threads), or with
+    ``kd.Model(algorithm="discover", pinn={}, seed=0)`` (15 to 60 minutes on a 1-D
+    grid). ``help(kd)`` has both calls.
+
     Limitations:
         Evolution engines default to a **first-order LHS** (e.g.
         ``u_t = f(u, u_x, ...)``). A dataset carries its LHS order via
@@ -753,13 +926,19 @@ class Model:
     Args:
         algorithm: Search algorithm name. Supported: ``"sga"`` (default,
             with dedicated facade parameters), ``"dlga"``, ``"discover"``
-            (on tabular data, when neither ``batch_size`` nor ``epsilon`` is
-            passed, the facade uses 500 and 0.05 rather than the schema's
-            grid defaults 16 and 0.10; see ``_build_discover_config``),
+            (the defaults are the settings the upstream reference
+            configurations share across equations;
+            ``kd.DiscoverConfig.burgers_preset()`` and ``chafee_preset()`` are
+            the per-equation reference configurations, for comparison with the
+            paper. On tabular data, and on a grid with ``pinn=``, a parameter
+            that is not passed takes the mode's own default, listed in its
+            ``default_overrides`` in ``kd.instrument_schemas()``),
             ``"pysr"`` (``generations`` maps to PySR's internal GP
             ``niterations``),
-            ``"eqgpt"`` (``sparsity_alpha`` is required because it is a
-            per-problem hyperparameter with no facade default, decision D5),
+            ``"eqgpt"`` (on a grid ``sparsity_alpha`` takes the default of the
+            mode ``single_wave``, listed in its ``default_overrides``; use a
+            smaller value when a small term of the law is missing. The steady
+            and multi-case modes have no default for it),
             ``"llm4ed"`` (an LLM equation proposer; the real backend needs
             ``base_url=`` + an ``OPENAI_API_KEY`` env var, or inject an offline
             ``provider=`` for deterministic runs), or ``"pysindy"`` (native
@@ -772,9 +951,19 @@ class Model:
             ``kd.instrument_schemas()`` for the exact surface.
             For non-SGA algorithms the individual facade parameters below
             (population/depth/width/aic_ratio) are SGA-only.
-        generations: Search-loop length (default 50). The five iterative
+        generations: Search-loop length. The default is 50, and for
+            ``"discover"`` 100 on a grid and 50 on tabular data; this attribute
+            holds the grid number until a fit on tabular data. For ``"eqgpt"`` the
+            default is 15 on grid data and 50 in the steady and multi-case modes;
+            the attribute shows 50 until the fit starts. Pass the number to the
+            constructor: this attribute (or ``population``), set by hand before the
+            fit to the default it already shows, counts as not given, and the
+            mode's own default runs. The five iterative
             algorithms (sga / dlga / discover / eqgpt / llm4ed) spend it as the
-            kd runner's ``max_iterations``. ``pysr`` is one-shot: the runner
+            kd runner's ``max_iterations``. It sets the cost of a search: each
+            DISCOVER generation samples and evaluates ``batch_size``
+            expressions, so its budget is ``generations * batch_size``
+            expressions. ``pysr`` is one-shot: the runner
             loop is pinned to 1 and ``generations`` becomes PySR's internal GP
             ``niterations`` instead; passing an explicit ``generations``
             together with ``config=PySRConfig(...)`` is refused, since that
@@ -783,7 +972,9 @@ class Model:
             set through ``config=PySINDyConfig(...)``), so passing it there
             explicitly emits a ``UserWarning`` naming the algorithm rather than
             silently dropping the value.
-        population: SGA population size (number of PDE candidates). SGA-only.
+        population: SGA population size (number of PDE candidates). The default is
+            40 on a grid and 20 on tabular data; this attribute holds the grid
+            number until a fit on tabular data. SGA-only.
         depth: Maximum tree depth per term. SGA-only.
         width: Maximum number of terms per PDE. SGA-only.
         aic_ratio: AIC penalty ratio. SGA-only.
@@ -821,6 +1012,10 @@ class Model:
             ``surrogate_model``, and (for llm4ed) ``provider`` remain effective
             on the facade — except for pysr, where ``generations`` maps into
             the config's own ``niterations`` and passing both raises.
+            A DISCOVER preset does not carry a number of generations:
+            ``config=DiscoverConfig.burgers_preset()`` runs this class's
+            ``generations``, and the preset's ``n_iterations`` is read only
+            when ``pinn`` is set and is otherwise ignored with a warning.
             Type must match ``algorithm`` (e.g. ``algorithm='dlga' +
             config=SGAConfig(...)`` raises). The config is deep-copied to
             prevent aliasing.
@@ -918,6 +1113,23 @@ class Model:
             file: a reused path fails loud instead of interleaving two fits
             (same discipline as the iteration-event sink). Observability only;
             never part of the run's scientific identity.
+        denoise: Whether ``fit`` removes detected noise before the search.
+            ``True`` (default) applies ``kd.denoise`` to a GRID dataset when
+            the search takes finite differences of it: sga, discover without
+            ``pinn``, eqgpt on a wave dataset, llm4ed, pysr and pysindy (the
+            schema's ``modes[].denoise_input``), each with the default
+            ``derivatives``. A search with another provider (``"fd2"``,
+            ``"autograd"``) reads the data as given. A dataset without detected
+            noise is searched as given, so its result does not depend on this
+            parameter. When noise is found, ``fit`` gives a
+            ``kd.NoisyDataWarning``, ``denoising_`` holds the denoised copy
+            with the noise level and strength per field, and the run config
+            records them under ``"denoise"``. Metrics, residuals and figures
+            of such a run refer to the denoised copy; the dataset fingerprint
+            in the run record is that of the data passed to ``fit``. Data
+            already smoothed by kd (``savgol_window``, ``kd.data``'s smoothers,
+            a surrogate's prediction) are not smoothed again. ``False``
+            searches the data as given.
         savgol_window: Savitzky-Golay smoothing window length. ``0`` (default)
             disables smoothing. A positive value smooths every field along
             every grid axis with that window length and polynomial order 3
@@ -1005,6 +1217,7 @@ class Model:
         checkpoint_keep_last: int | None = None,
         device: str | None = None,
         phases_path: str | Path | None = None,
+        denoise: bool = True,
         savgol_window: int = 0,
         small_term_rtol: float = _DEFAULT_SMALL_TERM_RTOL,
         **kwargs: Any,
@@ -1014,7 +1227,9 @@ class Model:
 
 
         generations_resolved = (
-            _DEFAULT_GENERATIONS if generations is _UNSET else generations
+            _default_budget("generations", algorithm)
+            if generations is _UNSET
+            else generations
         )
         population_resolved = (
             _DEFAULT_POPULATION if population is _UNSET else population
@@ -1091,7 +1306,17 @@ class Model:
         self.generations = generations_resolved
         self.savgol_window = savgol_window
         self.small_term_rtol = small_term_rtol
+        self.denoise = denoise
         self.population = population_resolved
+
+        self._budget_defaults = {
+            name: getattr(self, name)
+            for name, given in (
+                ("generations", generations),
+                ("population", population),
+            )
+            if given is _UNSET
+        }
         self.depth = depth_resolved
         self.width = width_resolved
         self.aic_ratio = aic_ratio_resolved
@@ -1151,6 +1376,7 @@ class Model:
         self._fitted: bool = False
         self._result: ExperimentResult | None = None
         self._resolved_config: dict[str, Any] | None = None
+        self._denoising: Denoising | None = None
         self._algorithm: SearchAlgorithm | None = None
         self._dataset: PDEDataset | None = None
 
@@ -1991,6 +2217,12 @@ class Model:
                   at a new lineage — a fresh fit in a NEW checkpoint directory;
                   the checkpoint cannot be resumed under the changed config.
 
+                A field left at its default takes THIS version's default, so a
+                default that moved since the checkpoint was written is a change
+                like any other. The KD version that wrote the checkpoint always
+                resumes it with the original arguments; this version does if it
+                accepts every stored value when they are passed.
+
                 An injected model (SGA ``field_model`` / DLGA ``surrogate_model``)
                 is content-hashed for its resume identity AS SUPPLIED, before any
                 in-place data alignment; supply the same dtype as the original run
@@ -2219,6 +2451,7 @@ class Model:
         self._fitted = False
         self._result = None
         self._resolved_config = None
+        self._denoising = None
         self._algorithm = None
         self._dataset = None
         self._tabular_feature_names = None
@@ -2249,6 +2482,14 @@ class Model:
             self._dataset_spatial_axes = tuple(dataset.spatial_axes)
 
         self._validate_algorithm_supported(self.algorithm)
+        given = self._config_override
+        if given is None:
+            given = SimpleNamespace(**self._extra_kwargs)
+        for name, shown in self._budget_defaults.items():
+            if getattr(self, name) == shown:
+                value = _default_budget(name, self.algorithm, dataset.topology, given)
+                setattr(self, name, value)
+                self._budget_defaults[name] = value
 
 
 
@@ -2281,9 +2522,13 @@ class Model:
 
 
 
+
         dataset_fingerprint: str | None = None
         dataset_guard: Callable[[object], None] | None = None
-        if self.checkpoint_dir is not None or resume_from is not None:
+        writes_checkpoint = self.checkpoint_dir is not None or any(
+            isinstance(cb, CheckpointCallback) for cb in self._user_callbacks or []
+        )
+        if writes_checkpoint or resume_from is not None:
             dataset_fingerprint = compute_dataset_fingerprint(dataset)
             dataset_guard = functools.partial(
                 _check_resume_dataset,
@@ -2421,12 +2666,47 @@ class Model:
                 mode=mode.name,
             )
 
+
+
+        checkpoint: dict[str, Any] | None = None
+        if resume_from is not None:
+            _require_listed_checkpoint(Path(resume_from))
+            checkpoint = ExperimentRunner.read_checkpoint(Path(resume_from))
+
+
+
+
+        input_fingerprint: str | None = None
+        denoise_record: dict[str, Any] | None = None
+        if (
+            self.denoise
+            and mode.denoise_input
+            and selected_reqs.provider_kind == _DEFAULT_DERIVATIVES
+        ):
+            from kd.core.platform.builder import resolve_lhs_defaults
+
+
+
+            given = resolve_lhs_defaults(dataset)
+            recorded: Mapping[str, Any] | None = None
+            if checkpoint is not None:
+                assert dataset_fingerprint is not None
+                recorded = _recorded_denoising(checkpoint, dataset_fingerprint)
+            found = denoise(given, recorded=recorded)
+            if found.fields:
+                self._denoising = found
+                dataset = found.dataset
+                denoise_record = found.to_dict()
+                input_fingerprint = compute_dataset_fingerprint(given)
+                warnings.warn(_denoising_message(found), NoisyDataWarning, stacklevel=3)
+
         max_iterations = self._effective_max_iterations()
         callbacks = (
             self._build_callbacks(
                 lineage=resume_lineage,
                 phase_writer=phase_writer,
                 dataset_fingerprint=dataset_fingerprint,
+                denoising=denoise_record,
                 budget=budget,
             )
             if task is None
@@ -2435,6 +2715,7 @@ class Model:
                 phase_writer=phase_writer,
                 task=task,
                 dataset_fingerprint=dataset_fingerprint,
+                denoising=denoise_record,
                 budget=budget,
             )
         )
@@ -2444,6 +2725,8 @@ class Model:
             batch_size=batch_size,
             callbacks=callbacks,
             small_term_rtol=self.small_term_rtol,
+            denoising=denoise_record,
+            input_fingerprint=input_fingerprint,
         )
 
 
@@ -2475,6 +2758,8 @@ class Model:
             }
             if task is not None:
                 live_config[SKETCH_CONFIG_KEY] = task.payload
+            if denoise_record is not None:
+                live_config[DENOISE_CONFIG_KEY] = denoise_record
             plugin_cls = plugin_class(self.algorithm)
             config_guard = functools.partial(
                 check_resume_config,
@@ -2495,32 +2780,15 @@ class Model:
 
                 reseed=reseed,
             )
-
-
-
-
-
-
-
-
-            resume_path = Path(resume_from)
-            manifest_parent = resume_path.parent
-            if (manifest_parent / MANIFEST_FILENAME).exists():
-                entries = load_checkpoint_manifest(manifest_parent)
-                if resume_path.name not in {entry.filename for entry in entries}:
-                    raise CheckpointManifestError(
-                        f"{resume_path.name!r} is not listed in the checkpoint "
-                        f"manifest at {manifest_parent}; a controller must "
-                        "select a resumable checkpoint via the manifest "
-                        "(charter §4.3), not by naming an unlisted file."
-                    )
             runner.load_checkpoint(
-                resume_path,
+                Path(resume_from),
+                payload=checkpoint,
                 config_guard=config_guard,
                 dataset_guard=dataset_guard,
                 resume_source=resume_lineage,
                 reseed=reseed,
             )
+            checkpoint = None
         build_started = time.perf_counter()
         deadline = None if budget is None else budget.deadline
         components = (
@@ -2543,6 +2811,11 @@ class Model:
         finally:
             self._resolved_config = runner.resolved_config
         self._fitted = True
+        for callback in callbacks:
+            if isinstance(callback, _ProgressPrinter):
+                callback.print_result(
+                    self._result, noise=_noise_to_check(self._denoising)
+                )
         return self
 
 
@@ -2662,8 +2935,8 @@ class Model:
         - user ``config=`` is a DIFFERENT config type -> fail fast with a
           ``TypeError`` so e.g. ``Model(algorithm='dlga', config=SGAConfig())``
           does not silently ignore the mismatched config;
-        - no ``config=`` -> call ``default_factory`` (the facade default; some
-          wrappers raise here instead, e.g. EqGPT has no default, D5).
+        - no ``config=`` -> call ``default_factory`` (the facade default; EqGPT's
+          raises for a mode whose required fields the caller left out).
 
         The ``requires {article} {ConfigName}`` article follows English
         initialism pronunciation: "an SGAConfig"/"an EqGPTConfig" (spoken
@@ -2713,17 +2986,22 @@ class Model:
 
     @staticmethod
     def _grid_terms(axes: tuple[str, ...]) -> tuple[str, ...]:
-        """The default pysindy and pysr ``terms`` over the spatial ``axes``.
+        """The default pysr ``terms`` over the spatial ``axes``.
 
-        ``u``, then for each axis ``a`` the group ``u_a, u_aa, mul(u, u_a)``;
-        for ``("x",)`` this is ``PySINDyConfig.terms`` and ``PySRConfig.terms``.
+        ``u``, then for each axis ``a`` the group ``u_a, u_aa, u_aaa,
+        mul(u, u_a)``; for ``("x",)`` this is ``PySRConfig.terms``. PySINDy adds
+        ``n3(u)`` (``_build_pysindy_config``): its fit is linear in the columns,
+        while PySR multiplies them.
         """
         return (
             "u",
             *(
                 term
                 for axis in axes
-                for term in (f"u_{axis}", f"u_{axis}{axis}", f"mul(u, u_{axis})")
+                for term in (
+                    *(f"u_{axis * order}" for order in (1, 2, 3)),
+                    f"mul(u, u_{axis})",
+                )
             ),
         )
 
@@ -2756,19 +3034,34 @@ class Model:
             config = dataclasses.replace(config, library=self._grid_dlga_library(axes))
         return config
 
+    def _mode_config_defaults(self, mode_name: str) -> dict[str, Any]:
+        """The config defaults the mode ``mode_name`` declares, for this call.
+
+        An override group (``overrides_as_group``) is dropped whole when the call
+        passes any of its keys. The caller merges the user's keywords over the
+        result, so an explicit value always wins. ``generations`` is not a config
+        field; ``_default_budget`` reads it.
+        """
+        mode = next(
+            mode
+            for mode in plugin_class(self.algorithm).descriptor.modes
+            if mode.name == mode_name
+        )
+        overrides = mode.default_overrides
+        if mode.overrides_as_group and overrides.keys() & self._extra_kwargs.keys():
+            return {}
+        return {key: overrides[key] for key in overrides if key != "generations"}
+
     def _build_discover_config(self) -> DiscoverConfig:
         """Resolve DiscoverConfig and warn about facade-ignored valid fields.
 
         ``pinn`` (the PINN mode) trains its network on a grid, so it is refused
         on tabular data.
 
-        Tabular fits default to batch_size=500 and epsilon=0.05; the dataclass
-        and published schema defaults remain 16 and 0.10 for grid fits. The
-        tabular pair applies only when the caller passes neither field: the two
-        are sized together (``batch_size * epsilon`` must exceed 1 for the
-        risk-seeking quantile to keep more than one sample), so one explicit
-        field takes the dataclass default for the other. A supplied config
-        preserves both fields unchanged.
+        Each field the caller leaves out takes the default the mode declares
+        (``default_overrides``) where it has one, and the dataclass default,
+        which is chosen for a grid search without ``pinn``, otherwise. A supplied
+        config is used unchanged.
 
         On tabular data the mode owns the library: ``TABULAR_OPERATORS`` (add,
         sub, mul, div, sin, cos, exp, log; exp and log protected as in the torch
@@ -2779,17 +3072,13 @@ class Model:
         complete input, so a rejected construction never warns first.
         """
         feature_names = self._tabular_feature_names
-        defaults: dict[str, Any] = {}
-        overrides = next(
-            mode.default_overrides
-            for mode in DISCOVERPlugin.descriptor.modes
-            if mode.name == "tabular"
-        )
-        if (
-            feature_names is not None
-            and not overrides.keys() & self._extra_kwargs.keys()
-        ):
-            defaults = dict(overrides)
+        if feature_names is not None:
+            mode = "tabular"
+        elif self._extra_kwargs.get("pinn") is not None:
+            mode = "mode2"
+        else:
+            mode = "mode1"
+        defaults = self._mode_config_defaults(mode)
         config = self._resolve_config(
             DiscoverConfig,
             lambda: DiscoverConfig(
@@ -2912,14 +3201,24 @@ class Model:
         bookkeeping and forwards normalized PySINDy config fields. Tabular
         libraries are derived from feature names and ``degree``. On grid data
         a ``terms`` the caller did not set is built over the dataset's spatial
-        axes (``_default_catalog_axes``, ``_grid_terms``), supplied terms are
-        kept, and a non-default ``degree`` is refused.
+        axes (``_default_catalog_axes``, ``_grid_terms``, then ``n3(u)``),
+        supplied terms are kept, and a non-default ``degree`` is refused.
+
+        The grid mode's ``default_overrides`` (threshold, alpha,
+        normalize_columns, relative_threshold) apply only when the caller passes
+        none of them: ``threshold`` means a coefficient magnitude or a fraction
+        of the target norm depending on ``relative_threshold``, so one explicit
+        field takes the dataclass defaults for the others. A supplied config is
+        unchanged.
         """
         feature_names = self._tabular_feature_names
         if feature_names is None:
+            defaults = self._mode_config_defaults("default")
             config = self._resolve_config(
                 PySINDyConfig,
-                lambda: PySINDyConfig(seed=self.seed, **self._extra_kwargs),
+                lambda: PySINDyConfig(
+                    seed=self.seed, **{**defaults, **self._extra_kwargs}
+                ),
             )
             if config.degree != PySINDyConfig.degree:
                 raise ValueError("degree applies to tabular data only")
@@ -2927,7 +3226,9 @@ class Model:
             if axes != ("x",) and not self._catalog_supplied(
                 "terms", PySINDyConfig.terms
             ):
-                config = dataclasses.replace(config, terms=self._grid_terms(axes))
+                config = dataclasses.replace(
+                    config, terms=(*self._grid_terms(axes), "n3(u)")
+                )
             return config
 
         if "terms" in self._extra_kwargs:
@@ -2952,22 +3253,50 @@ class Model:
         )
 
     def _build_eqgpt_config(self) -> EqGPTConfig:
-        """Resolve EqGPTConfig from an override or required field kwargs.
+        """Resolve EqGPTConfig from an override or normalized field kwargs.
 
-        ``sparsity_alpha`` remains required (D5: per-problem, not a constant).
-        Supplying it as a normalized kwarg is now the JSON path; a bare model
-        still raises with both supported remediations.
+        On a grid (the mode ``single_wave``) ``sparsity_alpha`` takes the default
+        the mode declares. The steady and multi-case modes declare none, so a call
+        that selects one of them has to give it.
         """
-        return self._resolve_config(EqGPTConfig, self._no_eqgpt_default)
+        return self._resolve_config(EqGPTConfig, self._default_eqgpt_config)
 
-    def _no_eqgpt_default(self) -> EqGPTConfig:
-        """Build EqGPT from kwargs, or reject the truly missing required field."""
-        if "sparsity_alpha" in self._extra_kwargs:
-            return EqGPTConfig(seed=self.seed, **self._extra_kwargs)
-        raise TypeError(
-            "Model(algorithm='eqgpt') requires EqGPTConfig.sparsity_alpha "
-            "(it has no facade default, D5); pass sparsity_alpha=0.02 as a "
-            "kwarg or config=EqGPTConfig(sparsity_alpha=0.02)."
+    def _default_eqgpt_config(self) -> EqGPTConfig:
+        """Build EqGPT from kwargs over the defaults of the mode they select."""
+        given = self._extra_kwargs
+        if given.get("steady"):
+            mode = self._eqgpt_mode("steady")
+        elif given.get("case_filter") is not None:
+            mode = self._eqgpt_mode("wave_multicase")
+        else:
+            mode = self._eqgpt_mode("single_wave")
+        if mode.required_params - given.keys():
+            raise TypeError(self._eqgpt_settings_text(mode.name))
+        values = {**self._mode_config_defaults(mode.name), **given}
+        return EqGPTConfig(seed=self.seed, **values)
+
+    @staticmethod
+    def _eqgpt_mode(name: str) -> InstrumentMode:
+        modes = plugin_class("eqgpt").descriptor.modes
+        return next(mode for mode in modes if mode.name == name)
+
+    @staticmethod
+    def _eqgpt_settings_text(mode_name: str) -> str:
+        """What a call has to pass to run the steady or the multi-case mode."""
+        if mode_name == "steady":
+            return (
+                "The steady mode of Model(algorithm='eqgpt') has no default for "
+                "sparsity_alpha and steady_activation: pass steady=True, "
+                "start_words=['S'], sparsity_alpha=1.0 and steady_activation='sin' "
+                "or 'rational', the values of the published cases. "
+                "EqGPTConfig.steady_preset(name) also sets the scoring region of the "
+                "dataset it is named after; use it for that dataset only."
+            )
+        return (
+            "The wave_multicase mode of Model(algorithm='eqgpt') has no default for "
+            "sparsity_alpha: pass sparsity_alpha=0.02 beside case_filter, or "
+            "config=EqGPTConfig.wave_preset(), which holds both values of the "
+            "published cases."
         )
 
     def _build_llm4ed_config(self) -> Llm4edConfig:
@@ -3019,6 +3348,22 @@ class Model:
     def result_(self) -> ExperimentResult:
         """Full ``ExperimentResult`` from the last fit (post-fit only)."""
         return self._require_result()
+
+    @property
+    def denoising_(self) -> Denoising | None:
+        """What the last ``fit`` removed from its data (a ``kd.Denoising``).
+
+        ``dataset`` is the copy the search ran on. ``None`` before ``fit``,
+        when no noise was found and when ``denoise`` does not apply. Set as
+        soon as the noise is removed, so it is also available after a search
+        that raised.
+
+        ``kd.evaluate_terms``, ``refit_terms``, ``ablate_terms``,
+        ``block_dispersion`` and ``forward_error`` compute on the dataset they
+        are passed. Pass this copy to work on what the search read, and the
+        original to compare a law with the measurements.
+        """
+        return self._denoising
 
     @property
     def resolved_config_(self) -> dict[str, Any] | None:
@@ -3175,14 +3520,27 @@ class Model:
                 return reqs
             raise ValueError(
                 f"derivatives cannot replace the {mode.derivative_service} "
-                f"service of mode {mode.name!r}"
+                f"service of mode {mode.name!r}; leave derivatives out"
             )
         entry = derivative_provider(self.derivatives)
         if not derivative_provider_eligible(mode, entry):
-            raise ValueError(
-                f"derivatives provider {self.derivatives!r} is incompatible with "
-                f"mode {mode.name!r}: requires_surrogate={mode.requires_surrogate}"
+            accepted = [
+                name
+                for name in derivative_providers()
+                if derivative_provider_eligible(mode, derivative_provider(name))
+            ]
+            message = (
+                f"derivatives={self.derivatives!r} does not work with mode "
+                f"{mode.name!r} of algorithm {self.algorithm!r}, which accepts "
+                f"{accepted}"
             )
+            if self.algorithm == "discover" and entry.surrogate:
+                message += (
+                    ". To search on the derivatives of a neural network, leave "
+                    "derivatives out and pass pinn=PINNConfig() (from kd.search "
+                    "import PINNConfig), or set pinn in the DiscoverConfig"
+                )
+            raise ValueError(message)
         return dataclasses.replace(reqs, provider_kind=self.derivatives)
 
     def _build_components(
@@ -3271,6 +3629,16 @@ class Model:
         """
         from kd.core.platform.requirements import assert_dataset_supported
 
+        if (
+            self.algorithm == "eqgpt"
+            and dataset.topology is DataTopology.SCATTERED
+            and dataset.lhs_order == 0
+            and dataset.topology not in reqs.supported_topologies
+        ):
+            raise NotImplementedError(
+                "EqGPT fits scattered steady data in its steady mode only. "
+                + self._eqgpt_settings_text("steady")
+            )
         assert_dataset_supported(
             dataset.lhs_order, dataset.topology, reqs, self.algorithm
         )
@@ -3393,6 +3761,7 @@ class Model:
         phase_writer: PhaseWriter | None = None,
         task: DiscoveryTask | None = None,
         dataset_fingerprint: str | None = None,
+        denoising: Mapping[str, Any] | None = None,
         budget: WallClockBudgetCallback | None = None,
     ) -> list[RunnerCallback]:
         """Return the runner callback list.
@@ -3403,9 +3772,12 @@ class Model:
         user-provided callbacks (in order), then a FRESH
         ``CheckpointCallback`` when ``checkpoint_dir`` is set (fresh per fit
         so ``_last_iteration`` cannot leak across fits; carrying this fit's
-        resume lineage for the ledger header and the K4 facade-stage
-        ``dataset_fingerprint`` for every payload it writes), then
-        ``_ProgressPrinter`` when ``verbose=True``.
+        resume lineage for the ledger header), then ``_ProgressPrinter`` when
+        ``verbose=True``.
+
+        Every ``CheckpointCallback`` of the list, the user's included, gets the
+        K4 facade-stage ``dataset_fingerprint`` and the ``denoising`` record for
+        the payloads it writes.
         """
         cbs: list[RunnerCallback] = []
         if phase_writer is not None:
@@ -3420,7 +3792,6 @@ class Model:
                     every_n=self.checkpoint_every,
                     keep_last_n=self.checkpoint_keep_last,
                     lineage=lineage,
-                    dataset_fingerprint=dataset_fingerprint,
                 )
                 if task is None
                 else CheckpointCallback(
@@ -3429,10 +3800,14 @@ class Model:
                     keep_last_n=self.checkpoint_keep_last,
                     lineage=lineage,
                     task=task,
-                    dataset_fingerprint=dataset_fingerprint,
                 )
             )
             cbs.append(checkpoint)
+        for cb in cbs:
+            if isinstance(cb, CheckpointCallback):
+                cb.bind_search_input(
+                    dataset_fingerprint=dataset_fingerprint, denoising=denoising
+                )
         if self.verbose:
             cbs.append(
                 _ProgressPrinter(total_generations=self._effective_max_iterations())

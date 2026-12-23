@@ -35,8 +35,8 @@ LOGGED_METRICS: tuple[str, ...] = (
     STLSQ_HISTORY_KEY,
 )
 
-_XLABEL = "score_source"
-_YLABEL = "nmse"
+_XLABEL = "coefficients"
+_YLABEL = "NMSE"
 _NATIVE_BAR_LABEL = "native"
 _REFIT_BAR_LABEL = "refit"
 
@@ -122,9 +122,9 @@ _PANELS = PanelSet(
             name="native_refit_agreement",
             title="Native vs Refit NMSE",
             description=(
-                "pysindy's native-coefficient NMSE vs kd's independent refit "
-                "re-score for the one selected STLSQ model -- do the two "
-                "scores agree? Support size annotated."
+                "Error of the selected equation with the coefficients that PySINDy "
+                "fitted (native) and with the coefficients that KD fitted to the "
+                "same terms (refit). The support size is the number of terms."
             ),
         ),
     )

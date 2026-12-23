@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from kd.core.platform.builder import resolve_lhs_defaults
+from kd.data.denoising import DENOISE_CONFIG_KEY, denoise
 from kd.data.schema import DataTopology, PDEDataset, compute_dataset_fingerprint
 from kd.harness._consensus_axes import (
     _adjacency,
@@ -108,6 +109,19 @@ def _build_class(
     )
 
 
+def _verified_copy(
+    signables: Sequence[_SignableRecord],
+) -> tuple[Mapping[str, Any] | None, tuple[int, ...]]:
+    recorded = {
+        s.entry_index: s.record.run_spec.config.get(DENOISE_CONFIG_KEY)
+        for s in signables
+    }
+    copy = next((value for value in recorded.values() if value is not None), None)
+    if copy is None:
+        return None, ()
+    return copy, tuple(index for index, value in recorded.items() if value != copy)
+
+
 def _build_dataset_node(
     ref: str,
     *,
@@ -126,6 +140,8 @@ def _build_dataset_node(
     equations = {s.entry_index: s.equation for s in signables_for_ref}
 
     execution = None
+    denoising: Mapping[str, Any] | None = None
+    other_input: tuple[int, ...] = ()
     if ref not in provided:
         empirical_state = "no_dataset"
         verifications = verify_members(equations, None, policy=policy.verify)
@@ -133,10 +149,15 @@ def _build_dataset_node(
         empirical_state = "available"
         verifications = {}
     else:
+        denoising, other_input = _verified_copy(signables_for_ref)
+        verified = provided[ref]
         try:
-            execution = factory(provided[ref])
+            if denoising is not None:
+                verified = denoise(verified, recorded=denoising).dataset
+            execution = factory(verified)
         except Exception as exc:
             empirical_state = "context_build_failed"
+            denoising, other_input = None, ()
             verifications = {
                 entry_index: MemberVerification(
                     status="failed",
@@ -207,6 +228,8 @@ def _build_dataset_node(
         instrument_stability=_instrument_stability(
             ref, plan, signables_for_ref, classes, store, dataset_instruments
         ),
+        denoising=denoising,
+        other_input_entries=other_input,
     )
 
 

@@ -16,6 +16,7 @@ from sympy.parsing.sympy_parser import (
 )
 
 from kd.core.expr.executor import UNITY_TOKEN
+from kd.core.expr.expansion import bounded_expand
 from kd.core.interrupt import SearchInterrupted
 
 
@@ -114,7 +115,7 @@ def equation_to_sympy(
 
 
 
-        expanded = sympy.expand(expr)
+        expanded = bounded_expand(expr)
     except SearchInterrupted:
 
 

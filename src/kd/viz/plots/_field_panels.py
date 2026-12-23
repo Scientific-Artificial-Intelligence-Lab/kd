@@ -22,6 +22,11 @@ if TYPE_CHECKING:
     from kd.core.integrator import IntegrationResult
 
 _RESIDUAL_PERCENTILE = 99.0
+
+
+
+
+_CLIP_TOLERANCE = 0.01
 _WARNING_WRAP_WIDTH = 36
 _COLORBAR_FRACTION = 0.05
 _COLORBAR_PAD = 0.02
@@ -235,12 +240,19 @@ def _reference_limits(
     )
 
 
+def _clipped_ends(
+    finite: NDArray[np.floating], limits: tuple[float, float]
+) -> tuple[bool, bool]:
+    lo, hi = limits
+    slack = _CLIP_TOLERANCE * (hi - lo)
+    return bool(finite.min() < lo - slack), bool(finite.max() > hi + slack)
+
+
 def _colorbar_extend(display: NDArray[np.floating], vmin: float, vmax: float) -> str:
     finite = display[np.isfinite(display)]
     if finite.size == 0:
         return "neither"
-    below = bool(finite.min() < vmin)
-    above = bool(finite.max() > vmax)
+    below, above = _clipped_ends(finite, (vmin, vmax))
     if below and above:
         return "both"
     if below:
@@ -252,10 +264,9 @@ def _range_note(data: NDArray[np.floating], limits: tuple[float, float]) -> str:
     finite = data[np.isfinite(data)]
     if finite.size == 0:
         return "\n(no finite values)"
-    lo, hi = float(finite.min()), float(finite.max())
-    if lo >= limits[0] and hi <= limits[1]:
+    if not any(_clipped_ends(finite, limits)):
         return ""
-    return f"\nclipped, actual [{lo:.3g}, {hi:.3g}]"
+    return f"\nclipped, actual [{finite.min():.3g}, {finite.max():.3g}]"
 
 
 def _panel_range_note(

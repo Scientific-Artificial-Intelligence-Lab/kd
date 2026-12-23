@@ -39,6 +39,7 @@ def scan_history(request: HistoryScanRequest) -> HistorySource:
         source_id=request.source_id,
         path=request.path,
         imported_at=request.imported_at,
+        label=request.label,
         n_runs=len(run_dirs),
         n_unsealed=len(unsealed),
     )

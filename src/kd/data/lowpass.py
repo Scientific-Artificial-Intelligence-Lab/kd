@@ -80,6 +80,7 @@ def _smoothed_copy(
         noise_level=dataset.noise_level,
         ground_truth=ground_truth,
         source=dataset.source,
+        smoothed_by="lowpass",
     )
 
 

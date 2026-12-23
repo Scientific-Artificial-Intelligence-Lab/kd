@@ -117,10 +117,12 @@ _PANELS = PanelSet(
             name="pool_reward_spread",
             title="Pool Reward Spread",
             description=(
-                "Elite-pool reward band (best / median / worst) per round -- pool "
-                "quality and diversity as the LLM proposer evolves."
+                "Best, median and worst reward among the equations kept after each "
+                "round. The language model sees these equations when it proposes the "
+                "next ones."
             ),
             metrics=(POOL_BEST_KEY, POOL_MEDIAN_KEY, POOL_WORST_KEY),
+            labels=("best", "median", "worst"),
             x_label=_X_LABEL,
             ylabel="reward",
             gaps=_POOL_GAPS,
@@ -129,9 +131,9 @@ _PANELS = PanelSet(
             name="invalid_count",
             title="Invalid Count",
             description=(
-                "Number of invalid scoring events per round (n_invalid): parse / "
-                "solve failures across all resamples. Rising counts flag the LLM "
-                "proposing more unusable equations."
+                "Number of proposed equations in each round that could not be read "
+                "or fitted, repeated attempts included. A rising number means that "
+                "the language model proposes more unusable equations."
             ),
             metric=N_INVALID_KEY,
             x_label=_X_LABEL,
@@ -150,8 +152,8 @@ _PANELS = PanelSet(
             name="llm_calls",
             title="Cumulative LLM Calls",
             description=(
-                "Total provider completions issued through each round (running sum "
-                "of per-round n_llm_calls) -- the search's whole-run budget spend."
+                "Total number of language-model calls made up to and including each "
+                "round."
             ),
             metric=N_LLM_CALLS_KEY,
             x_label=_X_LABEL,

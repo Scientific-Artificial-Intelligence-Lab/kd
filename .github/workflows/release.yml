@@ -116,6 +116,8 @@ jobs:
               "kdui/static/vendor/katex/katex.min.css",
               "kdui/static/vendor/katex/fonts/",
               "kdui/static/vendor/katex/LICENSE",
+              "kdui/static/vendor/plex/IBMPlexSans-Regular.ttf",
+              "kdui/static/vendor/plex/LICENSE",
           )
           EXTRAS = {"pysr", "agent", "ui", "all"}
 
@@ -215,7 +217,7 @@ jobs:
               raise SystemExit(f"installed kd {kd.__version__}, tag says {os.environ['VERSION']}")
           start = time.perf_counter()
           dataset = kd.load_burgers()
-          model = kd.Model(algorithm="sga", generations=5, seed=0)
+          model = kd.Model(algorithm="sga", seed=0)
           model.fit(dataset)
           print(f"{model.result_.equation}  ({time.perf_counter() - start:.0f} s)")
           EOF

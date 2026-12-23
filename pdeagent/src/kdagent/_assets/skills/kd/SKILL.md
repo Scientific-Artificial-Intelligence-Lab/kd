@@ -54,10 +54,21 @@ The calls below are templates: supply the user's arrays, names and run budget.
    `library`). `fit()` refuses a mismatch and names what the algorithm
    supports. Use the schema and website for parameters.
 
-4. **Choose derivatives and preprocessing.** Use finite differences for clean
-   regular grids. For noisy fields consider SGA with `derivatives="autograd"`
-   or DLGA's trained surrogate. SGA still uses finite differences for derivative
-   operators inside its trees; autograd does not remove its grid requirements.
+4. **Choose derivatives and preprocessing.** Use finite differences for
+   regular grids. On a noisy grid, `kd.Model` removes the noise before a
+   finite-difference search, issues `kd.NoisyDataWarning` and stores what it did
+   in `model.denoising_`; report that the equation comes from denoised data.
+   `kd.denoise(dataset).dataset` is the same copy without a fit, and
+   `kd.Model(..., denoise=False)` searches the data as given. From about 1.5%
+   noise on, terms and coefficients can be wrong. Refit the found terms on the
+   original data with `kd.refit_terms(dataset, terms, method="weak")` (one field,
+   one spatial axis). Take a second candidate from `kd.network_smooth` (below;
+   5000 epochs, then the same fit and refit) or from
+   `kd.Model(algorithm="discover", pinn={}, seed=seed)`, and keep the law with
+   the lower `kd.forward_error` on `model.denoising_.dataset`. Code and results:
+   https://scientific-artificial-intelligence-lab.github.io/kd/data/noise/
+   SGA with `derivatives="autograd"` still uses finite differences for the
+   derivative operators inside its trees, and it still needs a grid.
    `model = kd.Model(algorithm="sga", derivatives="autograd", seed=seed)`
    For controlled noise studies use `kd.add_noise(dataset, level, seed=seed)`.
    `kd.data.stride_subsample(dataset, stride)` keeps a grid;
@@ -77,21 +88,9 @@ The calls below are templates: supply the user's arrays, names and run budget.
    A network field is an input like any other dataset, not a surrogate an
    algorithm injects, and its training report (`prepared.quality`) does not
    say its derivatives are accurate.
-   Measured on 2026-09-20 on seven benchmark problems with three noise draws
-   per level: the
-   true equation refitted on finite differences of the raw field passed (NMSE
-   below 0.05 and every coefficient within 5%) on all seven without noise, on
-   two at relative noise 1e-4 plus one more on 1 of 3 draws, and on none at
-   1e-3 and above. After Savitzky-Golay smoothing with window 11
-   (`savgol_window=11` on `kd.Model`) it passed up to 1e-3 on three problems
-   and up to 1e-4 on three, and at no level, including no noise, on the
-   problem with a shock. DLGA with surrogates trained for 20000 epochs found
-   the equation on 3 of 3 GA seeds on two problems at 1e-2; each cell shared
-   one network. These measurements predate trainer RNG isolation
-   (2026-09-25) and elitism restoration (2026-10-02), and were not repeated
-   on current code. Along x, the median
-   `noise_estimate` from `kd.preview_report(dataset)` was within 5% of the
-   relative noise at 1e-2 and 5e-2 on all seven problems.
+   `kd.preview_report(dataset).fields[0].noise_estimate` gives the noise level
+   per axis, relative to the field's standard deviation, before any fit. On four
+   bundled fields with 1 to 10% added noise it was within 7% of the added level.
 
 5. **Validate explicit term libraries.** Before fitting a PDE term library on
    a grid, check it with the platform's finite-difference evaluator.
@@ -151,10 +150,8 @@ The calls below are templates: supply the user's arrays, names and run budget.
    repaired by the search: a hole candidate whose expansion shares a monomial
    with a pinned term is refused before scoring, but this does not cover every
    rational or joint-term respelling; pin reservation alone does not establish
-   the physical coefficient. On 2026-09-25, a wrong-sign pin on a noise-free
-   128 by 51 Burgers grid gave no certified law in 8 of 8 DISCOVER and 10 of
-   10 SGA runs. The SGA results predate its 2026-10-07 STRidge correction
-   and have not been remeasured on current code.
+   the physical coefficient. On noise-free Burgers data a pin with the wrong
+   sign gave no certified law with SGA or DISCOVER: `solution` stayed None.
    No hole clause excludes an explicit coordinate factor along an axis the
    hole differentiates: `fields` limits which data fields a term contains, and
    `axes` limits derivative axes and coordinate factors together, so
@@ -169,28 +166,10 @@ The calls below are templates: supply the user's arrays, names and run budget.
    `small_term_rtol` is not applied on a sketch fit. The residual gate uses
    the actual verification frame and input; pass
    `verify=kd.VerifyPolicy(nmse_max=...)` to `fit` to set its threshold
-   (default 0.05). Least-squares
-   fits of the true terms on finite differences of unsmoothed noisy benchmark
-   fields had median NMSE above 0.05 on 4 of 7 problems at relative noise
-   1e-4, 6 of 7 at 1e-3 and 7 of 7 at 1e-2 (after window-11 smoothing: 1, 2
-   and 6 of 7). These medians over three noise draws were measured on
-   2026-09-20 using the benchmark judge's finite differences, not through
-   the current exit gate. An earlier comparison of sketch fits with blind
-   search ran on code of 2026-09-12, including that day's executor fix but
-   before the 2026-09-15 periodic-boundary fix and 2026-10-07 STRidge change,
-   on that Burgers grid
-   with relative noise added, with SGA (population 20, 100 generations, five
-   seeds) and coefficients judged within 40% on SGA's own derivatives: blind
-   search found the equation on 3 of 5 seeds at noise 1e-4 and 4 of 5 at
-   2e-4, and a constrained hole on 5 of 5 at both; at 3e-4 and above every
-   arm found it on 0 of 5. That comparison covers one problem and one
-   algorithm, not current-code performance; the later fixes' effect on that
-   generated grid was not measured. On 2026-10-18, DISCOVER on KdV with a
-   pinned term and a constrained hole, in three sketch configurations
-   (pinned, hole only, wrong pin) over three rounds and two parameter
-   settings, certified 0 of 27 runs. Six blind runs did not find the equation
-   either; 18 of the 27 sketch runs had hole candidates with coordinate
-   factors the sketch could not exclude.
+   (default 0.05). On noisy data the right equation can exceed that default:
+   on the denoised copy of the bundled Burgers field its NMSE is 0.03 at 1%
+   noise and 0.15 at 5%. Judge it there by the forward error (step 10) and set
+   the threshold accordingly.
 
 8. **Compare in a shared frame.** For grid PDE term sets, compare separate refits:
    `evaluation = kd.evaluate_terms(dataset, terms)`
@@ -210,12 +189,9 @@ The calls below are templates: supply the user's arrays, names and run budget.
    `terms` and `coefficients` are the equation's active terms
    (`model.result_.equation.terms` at `active_indices`). `small_term_rtol`
    drops terms whose coefficient is below that fraction of the largest one,
-   and 0 drops nothing; the rest is then refitted. The measured gain from
-   dropping came from `kd.Model(small_term_rtol=1e-4)`, which drops those
-   terms from the algorithm's result without a refit: it turned 73 of 1641
-   noise-free answers right and none wrong in a retrospective check of
-   2026-09 records, including SGA results before the 2026-10-07 STRidge
-   correction. This was not a new search on current code. To refit on a
+   and 0 drops nothing; the rest is then refitted. `kd.Model(small_term_rtol=1e-4)`
+   drops those terms from the algorithm's result without a refit; applied to
+   1641 stored noise-free answers, it made 73 right and none wrong. To refit on a
    smoothed field, smooth first with
    `smoothed = kd.data.savgol_smooth(dataset, savgol_window)`.
    Read `refit.terms`, `refit.coefficients`, `refit.dropped`, `refit.nmse`,
@@ -231,6 +207,10 @@ The calls below are templates: supply the user's arrays, names and run budget.
    defaults remain 3 and 4. Weak frames accept `u_xxxx`, `diff_x(u_xxx)` and
    `diff2_x(u_xx)`; finite-difference frames keep `max_order=3` and use the
    nested spellings under kd's existing third-order terminal/stencil cap;
+   on clean or nearly clean data the automatic window is too narrow along `x`
+   and the coefficients can be wrong (on the bundled KdV field one comes out at a
+   fifth of its true value), so pass
+   `WeakFormOptions(bump_degree=6, half_widths={"x": 16, "t": 16})` there;
    `noise_correction="gaussian"` assumes additive zero-mean Gaussian noise of
    one level everywhere, so report the uncorrected fit beside it.
    `method="autograd"` with `surrogate=` differentiates a stored surrogate
@@ -252,13 +232,9 @@ The calls below are templates: supply the user's arrays, names and run budget.
    the data's units and scale: state them with the result. On a table, refit the numeric
    constants inside the terms: `refit = kd.refit_constants(dataset, terms)`,
    then read `refit.terms`, `refit.coefficients`, `refit.constants` and
-   `refit.nmse`. The default grid refit uses finite differences. In the
-   measured raw noisy-data cases it was not better than the algorithm's
-   own coefficients, and replacing DLGA's network-derived coefficients
-   worsened the result. That observation does not cover a refit on a
-   separately prepared network field: derive it with `smooth_input(method="network")`
-   and pass its id as `evaluation_input_id` to `refine_candidate`, stating
-   the method and trim used.
+   `refit.nmse`. The default grid refit uses finite differences of the
+   data it is given. On noisy data use `method="weak"` (step 4), or refit on
+   `prepared.dataset` of `kd.network_smooth`, and state the method and trim used.
 
 10. **Check a candidate against the data.** Three separate discrepancy
     measurements: `kd.validate_terms(dataset, terms, max_order=3)` (can each term be

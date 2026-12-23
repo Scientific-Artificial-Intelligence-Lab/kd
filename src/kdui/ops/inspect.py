@@ -131,9 +131,38 @@ def reference_equation(request: ReferenceRequest) -> ReferenceEquation:
 def load_dataset(
     workspace: Workspace, dataset_id: str, *, with_reference: bool
 ) -> PDEDataset | TabularDataset:
-    record = DatasetRecord.model_validate_json(
-        (workspace.dataset_dir(dataset_id) / "dataset.json").read_text(encoding="utf-8")
-    )
+    record = _dataset_record(workspace, dataset_id)
+    loaded = _load_source(workspace, record)
+    if record.noise is not None:
+        loaded = kd.add_noise(
+            _noise_target(loaded), record.noise.level, seed=record.noise.seed
+        )
+    if isinstance(loaded, PDEDataset) and not with_reference:
+        loaded.ground_truth = None
+    return loaded
+
+
+def load_before_noise(workspace: Workspace, dataset_id: str) -> PDEDataset | None:
+    record = _dataset_record(workspace, dataset_id)
+    if record.noise is None:
+        return None
+    return _noise_target(_load_source(workspace, record))
+
+
+def _dataset_record(workspace: Workspace, dataset_id: str) -> DatasetRecord:
+    path = workspace.dataset_dir(dataset_id) / "dataset.json"
+    return DatasetRecord.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _noise_target(loaded: PDEDataset | TabularDataset) -> PDEDataset:
+    if not isinstance(loaded, PDEDataset):
+        raise ValueError("Noise can be added to field data only; this is a table.")
+    return loaded
+
+
+def _load_source(
+    workspace: Workspace, record: DatasetRecord
+) -> PDEDataset | TabularDataset:
     recipe = record.recipe
     loaded: PDEDataset | TabularDataset | TrajectorySet
     if record.source.origin == "catalog":
@@ -161,8 +190,6 @@ def load_dataset(
         loaded = kd.trajectories_to_tabular(
             loaded, recipe.target_state, trim=recipe.trim or 0
         )
-    if isinstance(loaded, PDEDataset) and not with_reference:
-        loaded.ground_truth = None
     return loaded
 
 

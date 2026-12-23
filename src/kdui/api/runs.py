@@ -157,6 +157,7 @@ def source_runs(
             run_dir=str(run_dir),
             job_dir=None,
             source_id=source.source_id,
+            source_label=source.label,
         )
         for run_dir in walked.found
     ]
@@ -348,14 +349,17 @@ def _checkpoints(
             unit=None,
             checkpoints=[],
             resume_safe_params=[],
+            kept_params={},
         )
-    request = CheckpointsRequest(run_id=run.run_id, run_dir=run.run_dir)
+    request = CheckpointsRequest(
+        run_id=run.run_id, run_dir=run.run_dir, job_dir=run.job_dir
+    )
     return _cached_kd_call(
         settings,
         "result.list_checkpoints",
         request,
         CheckpointList,
-        [Path(run.run_dir)],
+        _run_roots(run),
     )
 
 
@@ -482,10 +486,9 @@ def resume_run(
             f"{available}",
             field="iteration",
         )
+    params = {**checkpoints.kept_params, **original.params}
     changed = sorted(
-        name
-        for name, value in body.params.items()
-        if original.params.get(name) != value
+        name for name, value in body.params.items() if params.get(name) != value
     )
     fixed = [name for name in changed if name not in checkpoints.resume_safe_params]
     if fixed:
@@ -499,7 +502,7 @@ def resume_run(
         )
     request = original.model_copy(
         update={
-            "params": {**original.params, **body.params},
+            "params": {**params, **body.params},
             "seeds": [original.seeds[0] if body.seed is None else body.seed],
             "max_seconds": body.max_seconds,
 
@@ -538,10 +541,19 @@ def add_history_source(
         )
     for source in read_sources(settings.workspace):
         if Path(source.path) == path:
-            return source
+            if body.label is None or body.label == source.label:
+                return source
+            renamed = source.model_copy(update={"label": body.label})
+            file = settings.workspace.history / f"{source.source_id}.json"
+            temporary = file.with_name(f".{file.name}.{secrets.token_hex(4)}.tmp")
+            temporary.write_text(renamed.model_dump_json(indent=1), encoding="utf-8")
+            os.replace(temporary, file)
+            return renamed
     now = datetime.now(UTC).replace(microsecond=0)
     source_id = f"h-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
-    request = HistoryScanRequest(source_id=source_id, path=str(path), imported_at=now)
+    request = HistoryScanRequest(
+        source_id=source_id, path=str(path), imported_at=now, label=body.label
+    )
     source = kd_call(settings, "history.scan_history", request, HistorySource)
     write_once(
         settings.workspace.history / f"{source_id}.json",

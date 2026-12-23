@@ -101,6 +101,7 @@ def stride_subsample(
         noise_level=dataset.noise_level,
         ground_truth=dataset.ground_truth,
         source=dataset.source,
+        smoothed_by=dataset.smoothed_by,
     )
 
 

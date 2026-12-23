@@ -19,7 +19,7 @@ from kd.core.equation._sketch_terms import lower_term
 
 
 
-_DEFAULT_TERMS: tuple[str, ...] = ("u", "u_x", "u_xx", "mul(u, u_x)")
+_DEFAULT_TERMS: tuple[str, ...] = ("u", "u_x", "u_xx", "u_xxx", "mul(u, u_x)")
 
 
 
@@ -123,7 +123,7 @@ class PySRConfig:
     terms: tuple[str, ...] = _DEFAULT_TERMS
     """Ordered catalog of candidate columns for PDE regression. On a grid whose
     spatial axes are ``x`` and ``y``, ``kd.Model`` builds the default over both
-    axes, ``u, u_x, u_xx, mul(u, u_x), u_y, u_yy, mul(u, u_y)``.
+    axes, ``u, u_x, u_xx, u_xxx, mul(u, u_x), u_y, u_yy, u_yyy, mul(u, u_y)``.
     """
     seed: int = 0
     niterations: int = 40

@@ -110,6 +110,18 @@ class PySINDyPlugin:
                         "burgers-sine (CPU), 2026-10-02."
                     ),
                 ),
+
+
+
+
+
+
+                default_overrides={
+                    "threshold": 0.1,
+                    "alpha": 1e-6,
+                    "normalize_columns": True,
+                    "relative_threshold": True,
+                },
                 field_names=("u",),
                 spatial_axes=("x", "y"),
                 names_from="terms",
@@ -118,6 +130,7 @@ class PySINDyPlugin:
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
                 provider_kind="finite_diff",
+                denoise_input=True,
                 derivative_service="platform",
                 sketch=SketchClauseLevels(
                     fixed_terms="lowered",

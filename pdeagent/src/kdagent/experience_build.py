@@ -15,6 +15,7 @@ import kd
 from kd.search import mode_inputs
 
 from kdagent import experience, experience_applicability
+from kdagent.data_source import search_facade_params
 from kdagent.experience_sources import SourceRefusedError, read_export, read_graded_runs
 
 logger = logging.getLogger("build_experience")
@@ -194,7 +195,7 @@ def _validate_pipeline(obs: Observation, schemas: dict[str, dict[str, Any]]) -> 
 
 def _validate_config(schema: dict[str, Any], config: dict[str, Any]) -> None:
     algorithm = schema["algorithm"]
-    allowed = {param["name"] for param in schema["facade_params"]} | {
+    allowed = {param["name"] for param in search_facade_params(schema)} | {
         field["name"] for field in schema["fields"] if field["settable_from"] == "json"
     }
     if unknown := sorted(config.keys() - allowed):

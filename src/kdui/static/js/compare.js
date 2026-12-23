@@ -2,7 +2,7 @@
 // from registered run folders), the selection of several runs on one dataset,
 // and the comparison view of a `compare` job: each run's native score beside
 // the nmse KD re-measures in one shared frame, the equations, each run's own
-// checks, KD's comparison figure.
+// forward error, KD's comparison figure.
 //
 // Addresses: #/compare (history), #/compare?runs=a,b (those runs selected,
 // not yet re-measured), #/compare?job=<job_id> (the result of a compare job).
@@ -10,8 +10,9 @@
 
 import { get, post, artifactUrl, followJob, TERMINAL_STATES } from "./api.js";
 import {
-  h, clear, href, go, replaceRoute, fmtNumber, fmtDuration, fmtTime, button, linkButton, tag, pageHead,
-  panel, kv, warningBlock, reserved, loadingState, emptyState, errorState, toast, statusBadge, stopReasonText, smoothingText, equation,
+  AS_FITTED, h, clear, href, go, replaceRoute, fmtNumber, fmtDuration, fmtTime, button, linkButton, tag, pageHead,
+  panel, kv, table, warningBlock, loadingState, emptyState, errorState, toast, statusBadge, stopReasonText, smoothingText, equation,
+  methodName, dataLabel as labelOfData, dataLabels, dataName, sameData, periodicText, choicesText, sourceTag, noSolutionText, onLoadedData, fmtPercent,
 } from "./ui.js";
 import { dotPlot, linePlot } from "./plots.js";
 
@@ -61,7 +62,8 @@ export function unmount() {
 // Data
 
 async function loadHistory() {
-  const [list, sources] = await Promise.all([get("/runs", { limit: 200 }), get("/history/sources")]);
+  const [list, sources, datasets] = await Promise.all([get("/runs", { limit: 200 }), get("/history/sources"), get("/datasets")]);
+  page.datasets = datasets.registered;
   page.runs = list.runs;
   page.nextCursor = list.next_cursor;
   page.listWarnings = list.warnings;
@@ -76,32 +78,38 @@ async function loadMore() {
 }
 
 const runById = (id) => page.runs.find((r) => r.run_id === id) || null;
-const groupKey = (r) => `${r.dataset_name}\u0000${r.loaded_fingerprint}`;
+const dataLabel = (r) => labelOfData(r, page.datasets);
 const tail = (fp) => (fp ? `…${fp.slice(-8)}` : "n/a");
 
-/** The group (dataset name and fingerprint as loaded) of the current selection. */
+/** A run on the data of the current selection. */
 function selectionGroup() {
   for (const id of page.selected) {
     const r = runById(id);
-    if (r && r.loaded_fingerprint) return r;
+    if (r && r.data_key) return r;
   }
   return null;
 }
 
 /** Why run `r` cannot join the selection, or null when it can. */
 function blockReason(r) {
-  if (!r.loaded_fingerprint) return r.status === "unsealed" ? "No record of the data yet: the run has not sealed." : "No record of the data as loaded: the run ended without writing one.";
-  const g = selectionGroup();
-  if (!g || page.selected.has(r.run_id) || groupKey(g) === groupKey(r)) return null;
-  if (r.dataset_name !== g.dataset_name) {
-    return `On ${r.dataset_name ?? "unnamed data"}; the selection is on ${g.dataset_name}. Runs on different datasets cannot be compared: KD re-measures every equation on one dataset's data.`;
+  if (!r.data_key) return r.status === "unsealed" ? "No record of the data yet: the run has not sealed." : "No record of the data as loaded: the run ended without writing one.";
+  if (page.selected.has(r.run_id)) return null;
+  const g = [...page.selected].map(runById).find((s) => s?.data_key && !sameData(r, s));
+  if (!g) return null;
+  const [ends, selectedEnds] = [r, g].map((run) => periodicText(run.periodic_axes));
+  if (r.data_key === g.data_key && ends !== selectedEnds) {
+    return `On the same data with ${ends}; the selection has ${selectedEnds}. This changes the derivatives at the ends of an axis, so KD does not compare them.`;
   }
-  return `Also ${r.dataset_name}, but the data as loaded differs (fingerprint ${tail(r.loaded_fingerprint)}, the selection has ${tail(g.loaded_fingerprint)}).`;
+  if (dataLabel(r) !== dataLabel(g)) {
+    return `On ${dataLabel(r)}; the selection is on ${dataLabel(g)}. Runs on different datasets cannot be compared: KD re-measures every equation on one dataset's data.`;
+  }
+  if (r.data_key === g.data_key) return `On another dataset registered as ${dataLabel(r)}. KD re-measures every equation on one dataset's data.`;
+  return `On ${dataLabel(r)}; the selection is on ${dataLabel(g)}, and the data as loaded differs (fingerprint ${tail(r.loaded_fingerprint)}, the selection has ${tail(g.loaded_fingerprint)}).`;
 }
 
-function preprocessingLabel(pre, savgolWindow) {
+function preprocessingLabel({ preprocessing: pre, savgol_window: savgolWindow, denoised }) {
   if (pre === null || pre === undefined) return "preprocessing not recorded (run started outside the UI)";
-  const s = smoothingText(pre.smoothing, savgolWindow);
+  const s = smoothingText(pre.smoothing, savgolWindow, denoised);
   return s ? `smoothed copy (${s})` : "data as loaded";
 }
 
@@ -130,10 +138,10 @@ function renderPending() {
   }
   const g = selectionGroup();
   el.append(
-    pageHead({ title: `Compare ${ids.length} runs${g ? ` on ${g.dataset_name}` : ""}`, sub: "Not yet re-measured in the shared frame." }),
+    pageHead({ title: `Compare ${ids.length} runs${g ? ` on ${dataLabel(g)}` : ""}`, sub: "Not yet re-measured in the shared frame." }),
     panel(
       { title: "Shared frame" },
-      h("p", { class: "note" }, "KD re-measures every run's equation on the same data as loaded and reports one nmse per run. The runs' own coefficients and native scores are not changed."),
+      h("p", { class: "note" }, "KD re-measures every run's equation on the same data and reports one nmse per run: the data as loaded, or their denoised copy when one of the runs searched it. The runs' own coefficients and native scores are not changed."),
       h("div", { class: "actions", style: "margin-top:.6rem" }, button("Re-measure in the shared frame", { kind: "primary", onClick: () => submitCompare(ids) })),
     ),
     chips(ids),
@@ -210,29 +218,28 @@ async function showResult(job) {
 // ---------------------------------------------------------------------------
 // Comparison view
 
-function rowLabels(rows) {
-  const base = (r) => `${r.algorithm}, seed ${r.seed ?? "n/a"}`;
-  const counts = {};
-  rows.forEach((r) => (counts[base(r)] = (counts[base(r)] || 0) + 1));
-  const labels = {};
-  for (const r of rows) {
-    const d = page.details[r.run_id];
-    const id = (d && d.kd_run_id) || r.run_id;
-    labels[r.run_id] = counts[base(r)] > 1 ? `${base(r)} (${id.slice(-6)})` : base(r);
-  }
-  return labels;
+const plainName = (r) => `${methodName(r.algorithm)}, seed ${r.seed ?? "n/a"}`;
+const fullName = (r) => [plainName(r), choicesText(r), r.source_label].filter(Boolean).join(", ");
+const nameWithId = (r) => `${plainName(r)} (${r.run_id.slice(-6)})`;
+
+/** run id -> the first of `names` that no other row has, else the run's id. */
+function rowLabels(rows, names = [plainName, fullName, nameWithId]) {
+  const own = (r) => names.map((name) => name(r)).find((label, i) => rows.filter((other) => names[i](other) === label).length === 1);
+  return Object.fromEntries(rows.map((r) => [r.run_id, own(r) ?? r.run_id]));
 }
 
 function renderResult() {
   const { result } = page;
   const first = page.details[result.rows[0].run_id] || runById(result.rows[0].run_id);
-  const dataset = first ? first.dataset_name : "one dataset";
+  const measured = page.datasets.find((d) => d.fingerprint === result.dataset_fingerprint);
+  const dataset = measured?.label ?? (first ? dataLabel(first) : "one dataset");
   page.labels = rowLabels(result.rows);
+  page.chartLabels = rowLabels(result.rows, [plainName, nameWithId]); // no room for the choices
   const el = clear(page.compareEl);
   el.append(
     pageHead({
       title: `Compare runs on ${dataset}`,
-      sub: h("span", null, `${result.rows.length} runs on ${dataset} as loaded, fingerprint `, h("span", { class: "mono", title: result.dataset_fingerprint }, tail(result.dataset_fingerprint)), "."),
+      sub: h("span", null, `${result.rows.length} runs on ${dataset} ${frameData(result)}, fingerprint as loaded `, h("span", { class: "mono", title: result.dataset_fingerprint }, tail(result.dataset_fingerprint)), "."),
       actions: [
         button("Add runs", { onClick: () => page.historyEl.scrollIntoView({ behavior: "smooth" }) }),
         button("Download table (CSV)", { onClick: downloadCsv }),
@@ -243,38 +250,43 @@ function renderResult() {
     chips(result.rows.map((r) => r.run_id)),
     h("div", { class: "section-title" }, h("h2", null, "Runs"), h("span", { class: "meta" }, "sorted by same-frame nmse; click a column name to sort by it")),
     h("div", { id: "cmp-table" }),
-    h("p", { class: "note", style: "margin-top:.5rem" }, "Native scores are shown under each algorithm's own name and are not ranked against each other. The nmse column is computed the same way for every run. The last two columns are each run's own checks, not part of the shared frame. KD reports no combined score."),
+    h("p", { class: "note", style: "margin-top:.5rem" }, "Native scores are shown under each algorithm's own name and are not ranked against each other. The nmse column is computed the same way for every run, by a refit of the terms beside it. A run's own nmse, on its result page and in the history, belongs to the fit of its search. The forward error is each run's own check, not part of the shared frame; its other checks are on its result page. KD reports no combined score."),
+    result.rows.some((r) => r.nmse !== null && !r.measured_terms) ? h("p", { class: "note" }, "This comparison was made by an earlier version of KD Studio, which refitted the terms as each search wrote them. Compare the runs again to refit the terms listed here.") : "",
     plotsBlock(),
     h("div", null, diffTables()),
     h("div", null, figureBlock(result)),
-    h("div", { class: "section-title" }, h("h2", null, "Consensus")),
-    reserved("Consensus across runs: reserved for version 2", "Terms that several runs agree on, from kd.build_consensus over the runs' evidence stores."),
   );
   renderTable();
   drawPlots();
 }
 
+/** The data KD measured every row on (ops/compare.py, frame_data). */
+function frameData(result) {
+  return result.rows.some((r) => r.denoised) ? "denoised by KD" : "as loaded";
+}
+
 function framePanel(result, dataset) {
-  const smoothed = result.rows.filter((r) => r.preprocessing && smoothingText(r.preprocessing.smoothing, r.savgol_window));
+  const smoothed = result.rows.filter((r) => r.preprocessing && smoothingText(r.preprocessing.smoothing, r.savgol_window, r.denoised));
   return panel(
     { title: "Shared frame" },
     kv([
-      ["Data", `${dataset} as loaded`],
-      ["Fingerprint", h("span", { class: "mono", style: "font-size:.82rem" }, result.dataset_fingerprint)],
+      ["Data", `${dataset} ${frameData(result)}`],
+      ["Fingerprint as loaded", h("span", { class: "mono", style: "font-size:.82rem" }, result.dataset_fingerprint)],
       ["Frame", result.frame],
-      smoothed.length ? ["Smoothed copies", `${smoothed.length} run${smoothed.length > 1 ? "s" : ""} ran on a smoothed copy; their equations are refitted on the data as loaded`] : null,
+      smoothed.length ? ["Smoothed copies", `${smoothed.length} run${smoothed.length > 1 ? "s" : ""} ran on a smoothed copy; their equations are refitted on the data named above`] : null,
     ]),
     h("p", { class: "note", style: "margin-top:.6rem" }, "KD refits every run's terms in this one frame. A run's own coefficients and its native score stay in their own columns and are not changed. Runs on a smoothed copy of this data can be added and are labelled with their preprocessing; runs on other datasets cannot."),
+    result.rows.some((r) => page.details[r.run_id]?.origin === "imported") ? h("p", { class: "note", style: "margin-top:.4rem" }, "A run started outside KD Studio joins by KD's fingerprint of its data, which reads only a part of the values of large data. The row of the run names the data it was made on.") : null,
   );
 }
 
 function chips(ids) {
+  const labels = page.labels ?? rowLabels(ids.map(runById).filter(Boolean));
   return h(
     "div",
     { class: "cmp-chips", "aria-label": "Runs in this comparison" },
     ids.map((id) => {
-      const r = runById(id);
-      const label = page.labels && page.labels[id] ? page.labels[id] : r ? `${r.algorithm}, seed ${r.seed ?? "n/a"}` : id;
+      const label = labels[id] ?? id;
       const rest = ids.filter((x) => x !== id);
       const remove = () => (rest.length >= 2 ? submitCompare(rest) : go("compare", null, { runs: rest.join(",") }));
       return h("span", { class: "cmp-chip", title: id }, label, h("button", { type: "button", "aria-label": `Remove ${label} from the comparison`, onClick: remove }, "×"));
@@ -282,9 +294,13 @@ function chips(ids) {
   );
 }
 
+/** LaTeX of the terms the shared frame refitted; undefined without an equation. A
+ *  comparison by an earlier version names only the terms of the equation. */
+const measuredTerms = (r) => (r.measured_terms ?? r.equation?.terms.map((t) => t.latex));
+
 const SORTS = {
   nmse: (r) => r.nmse,
-  complexity: (r) => r.complexity,
+  terms: (r) => measuredTerms(r)?.length,
   time: (r) => wallclock(r.run_id),
   native: (r) => (r.native_score ? r.native_score.value : null),
 };
@@ -325,11 +341,11 @@ function sortHeader(label, key, cls = "num") {
 
 function renderTable() {
   const rows = sortedRows();
-  const firstTerms = rows[0] && rows[0].equation ? termKey(rows[0].equation) : null;
+  const firstTerms = termKey(rows[0]);
   const thead = h(
     "thead",
     null,
-    h("tr", null, h("th", { class: "grp", colspan: 3 }, "As the run reported it"), h("th", { class: "grp shared", colspan: 3 }, "Re-measured by KD in the shared frame"), h("th", { class: "grp own", colspan: 2 }, "Checks of each run")),
+    h("tr", null, h("th", { class: "grp", colspan: 3 }, "As the run reported it"), h("th", { class: "grp shared", colspan: 3 }, "Re-measured by KD in the shared frame"), h("th", { class: "grp own" }, "Check of the run")),
     h(
       "tr",
       null,
@@ -337,17 +353,33 @@ function renderTable() {
       sortHeader("Native score", "native", ""),
       sortHeader("Time", "time"),
       sortHeader("nmse", "nmse", "num sh-first"),
-      sortHeader("Terms", "complexity", ""),
+      sortHeader("Terms", "terms", ""),
       h("th", null, "Error"),
       h("th", { class: "num own-first" }, "Forward error"),
-      h("th", { class: "num" }, "Block dispersion"),
     ),
   );
   const tbody = h("tbody", null, rows.map((r, i) => compareRow(r, i, firstTerms)));
-  clear(page.compareEl.querySelector("#cmp-table")).append(h("div", { class: "tablebox" }, h("table", { class: "t cmp" }, thead, tbody)));
+  clear(page.compareEl.querySelector("#cmp-table")).append(
+    h("div", { class: "tablebox wide-only" }, h("table", { class: "t cmp" }, thead, tbody)),
+    h("div", { class: "narrow-only" }, shortTable(rows)),
+  );
 }
 
-const termKey = (eq) => eq.terms.map((t) => t.latex).sort().join("\u0000");
+/** The comparison in four columns, for a window without room for the full table. */
+function shortTable(rows) {
+  return table(
+    [
+      { label: "Run", render: (r) => [h("a", { class: "who", href: href("result", r.run_id), title: page.labels[r.run_id] }, methodName(r.algorithm)), h("span", { class: "choices" }, ` ${choicesText(r)}`), sourceTag(r.source_label)] },
+      { label: "Equation", render: (r) => (r.equation ? equation(r.equation.latex, { size: "inline" }) : h("span", { class: "nm" }, r.error ?? "no equation")) },
+      { label: "Terms", num: true, render: (r) => measuredTerms(r)?.length },
+      { label: "Forward error", num: true, render: (r) => forwardCell(r.run_id) },
+    ],
+    rows,
+    { className: "cmp" },
+  );
+}
+
+const termKey = (r) => [...(measuredTerms(r) ?? [])].sort().join("\u0000");
 
 function compareRow(r, i, firstTerms) {
   const d = page.details[r.run_id];
@@ -355,32 +387,35 @@ function compareRow(r, i, firstTerms) {
   const sub = [
     (d && d.kd_run_id) || r.run_id,
     summary ? originText(summary) : null,
+    summary?.origin === "imported" ? `data ${dataName(summary)}` : null,
     d && d.provenance.kd_version ? `kd ${d.provenance.kd_version}` : null,
-    preprocessingLabel(r.preprocessing, r.savgol_window),
+    preprocessingLabel(r),
   ].filter(Boolean);
-  const terms = !r.equation
+  const names = measuredTerms(r) ?? [];
+  const terms = !names.length
     ? h("span", { class: "nm" }, "n/a")
-    : i > 0 && termKey(r.equation) === firstTerms
-      ? `same as row 1 (${r.equation.terms.length})`
-      : h("span", null, `${r.complexity ?? r.equation.terms.length}: `, r.equation.terms.map((t, k) => [k ? ", " : null, equation(t.latex, { size: "inline" })]));
+    : i > 0 && termKey(r) === firstTerms
+      ? `same as row 1 (${names.length})`
+      : h("span", null, `${names.length}: `, names.map((t, k) => [k ? ", " : null, equation(t, { size: "inline" })]), r.terms_as_fitted ? h("span", { class: "sub2" }, AS_FITTED) : null);
   return h(
     "tr",
     null,
     h(
       "td",
       null,
-      h("a", { class: "who", href: href("result", r.run_id) }, page.labels[r.run_id]),
+      h("a", { class: "who", href: href("result", r.run_id) }, plainName(r)),
       r.prior_knowledge && r.prior_knowledge.sketch ? [" ", tag("sketch", "prior")] : null,
+      sourceTag(r.source_label),
+      h("span", { class: "sub2", title: r.coefficients_refused }, choicesText(r)),
       h("span", { class: "sub2" }, h("span", { class: "mono" }, sub[0]), sub.length > 1 ? `, ${sub.slice(1).join(", ")}` : ""),
       r.equation ? h("div", { class: "eq" }, equation(r.equation.latex, { size: "inline" })) : h("div", { class: "nm" }, "no equation"),
     ),
-    h("td", null, r.native_score ? [h("span", null, fmtNumber(r.native_score.value)), h("span", { class: "sub2" }, `${r.native_score.kind}, ${r.native_score.direction === "min" ? "lower" : "higher"} is better`)] : h("span", { class: "nm" }, "no score")),
+    h("td", null, r.native_score ? [h("span", null, fmtNumber(r.native_score.value)), h("span", { class: "sub2" }, `${r.native_score.kind}, ${r.native_score.direction === "min" ? "lower" : "higher"} is better${r.coefficients === "weak" && !r.coefficients_refused ? "; of the equation before the weak form" : ""}`)] : h("span", { class: "nm" }, "no score")),
     h("td", { class: "num" }, wallclock(r.run_id) === null ? h("span", { class: "nm" }, "n/a") : fmtDuration(wallclock(r.run_id))),
     h("td", { class: "num sh-first" }, r.nmse === null ? h("span", { class: "nm" }, "not measured") : fmtNumber(r.nmse)),
     h("td", null, terms),
     h("td", null, r.error ? h("span", { class: "rowerr" }, r.error) : ""),
     h("td", { class: "num own-first" }, forwardCell(r.run_id)),
-    h("td", { class: "num" }, dispersionCell(r.run_id)),
   );
 }
 
@@ -391,11 +426,23 @@ function latestCheck(id, check) {
   return found ? found[check] : null;
 }
 
+/** The newest forward error on the data as loaded, or null. */
+function forwardValue(id) {
+  const fe = latestCheck(id, "forward_error");
+  return fe && onLoadedData(fe, page.details[id].preprocessing) ? fe.value : null;
+}
+
 function forwardCell(id) {
   const fe = latestCheck(id, "forward_error");
   if (fe === undefined) return h("span", { class: "nm" }, "n/a");
-  if (fe && fe.value !== null) return h("span", { title: fe.definition }, fmtNumber(fe.value));
-  const cell = h("div", null, h("span", { class: "nm" }, fe ? `not finished: ${fe.reason}` : "not measured"));
+  if (fe && !onLoadedData(fe, page.details[id].preprocessing)) return measureCell(id, "measured on the smoothed copy by an earlier version");
+  if (fe && fe.value !== null) return h("span", { title: `${fe.definition} ${fe.value}` }, fmtPercent(fe.value));
+  return measureCell(id, fe && noSolutionText(fe), fe ? "no solution" : "not measured");
+}
+
+
+function measureCell(id, title, text = "not measured") {
+  const cell = h("div", null, h("span", { class: "nm", title }, text));
   cell.append(h("br"), button("Measure", { small: true, onClick: () => measure(id, cell) }));
   return cell;
 }
@@ -407,12 +454,6 @@ async function measure(runId, cell) {
   clear(cell).append(h("a", { href: href("run", job.job_id) }, "queued"));
   const warn = warningBlock(job.warnings);
   if (warn) cell.append(warn);
-}
-
-function dispersionCell(id) {
-  const bd = latestCheck(id, "block_dispersion");
-  if (bd === undefined || bd === null) return h("span", { class: "nm" }, "n/a");
-  return h("span", { title: `${bd.n_blocks} blocks${bd.axis ? ` along ${bd.axis}` : ""}` }, fmtNumber(bd.value));
 }
 
 // ---------------------------------------------------------------------------
@@ -435,11 +476,11 @@ function plotsBlock() {
   const groups = convergenceGroups();
   const without = page.result.rows.filter((r) => !groups.some((g) => g.runs.some((x) => x.id === r.run_id)));
   const withoutText = without.length
-    ? `No curve for ${without.map((r) => `${page.labels[r.run_id]} (${curveMissing(r.run_id)})`).join(", ")}.`
+    ? `No curve for ${without.map((r) => `${page.chartLabels[r.run_id]} (${curveMissing(r.run_id)})`).join(", ")}.`
     : null;
   const convPanels = groups.map((g, i) =>
     panel(
-      { title: `Best ${g.kind} by iteration, ${[...new Set(g.runs.map((x) => page.result.rows.find((r) => r.run_id === x.id).algorithm))].join(", ")} runs`, meta: g.direction === "min" ? "lower is better" : "higher is better" },
+      { title: `Best ${g.kind} by iteration, ${[...new Set(g.runs.map((x) => methodName(page.result.rows.find((r) => r.run_id === x.id).algorithm)))].join(", ")} runs`, meta: g.direction === "min" ? "lower is better" : "higher is better" },
       h("div", { class: "plot", "data-conv": i }),
       h("p", { class: "note", style: "margin-top:.4rem" }, "Only runs with the same native score share a chart.", withoutText && i === groups.length - 1 ? ` ${withoutText}` : ""),
     ),
@@ -463,14 +504,15 @@ function curveMissing(id) {
 function drawPlots() {
   const rows = sortedRows();
   dotPlot(page.compareEl.querySelector("#cmp-dots"), {
-    rows: rows.map((r) => ({ label: page.labels[r.run_id], value: r.nmse, note: r.run_id })),
+    rows: rows.map((r) => ({ label: page.chartLabels[r.run_id], value: r.nmse, note: r.run_id })),
     xLabel: "same-frame nmse",
   });
   convergenceGroups().forEach((g, i) => {
     linePlot(page.compareEl.querySelector(`[data-conv="${i}"]`), {
-      series: g.runs.map((x) => ({ name: page.labels[x.id], x: x.c.iterations, y: x.c.best_score, step: true })),
+      series: g.runs.map((x) => ({ name: page.chartLabels[x.id], x: x.c.iterations, y: x.c.best_score, step: true })),
       xLabel: "iteration",
       yLabel: `best ${g.kind}`,
+      endLabels: false,
     });
   });
 }
@@ -497,7 +539,7 @@ function diffRows(ds) {
     ["Seed", ds.map((d) => String(d.seed ?? "n/a"))],
     ["KD version", ds.map((d) => d.provenance.kd_version || "n/a")],
     ["Data the fit saw", ds.map((d) => tail(d.dataset_fingerprint))],
-    ["Preprocessing", ds.map((d) => preprocessingLabel(d.preprocessing, d.savgol_window))],
+    ["Preprocessing", ds.map((d) => preprocessingLabel(d))],
   ];
   const envKeys = [...new Set(ds.flatMap((d) => Object.keys(d.provenance.environment || {})))];
   for (const k of envKeys) rows.push([`Environment: ${k}`, ds.map((d) => (d.provenance.environment || {})[k] ?? "n/a")]);
@@ -516,7 +558,7 @@ function diffTable(algo, ds) {
   );
   body.push(h("tr", { class: new Set(eqs).size > 1 ? "differs" : null }, h("td", null, "Equation"), eqs.map((e) => h("td", null, e ? equation(e, { size: "inline" }) : "n/a"))));
   return [
-    h("div", { class: "section-title" }, h("h2", null, `Differences between the ${algo} runs`), h("span", { class: "meta" }, `${sameParams} parameters equal`)),
+    h("div", { class: "section-title" }, h("h2", null, `Differences between the ${methodName(algo)} runs`), h("span", { class: "meta" }, `${sameParams} parameters equal`)),
     h("div", { class: "tablebox" }, h("table", { class: "t diff" }, h("thead", null, h("tr", null, h("th", { style: "width:22%" }), ds.map((d) => h("th", null, page.labels[d.run_id])))), h("tbody", null, body))),
     h("p", { class: "note", style: "margin-top:.5rem" }, "Rows where the runs differ are shaded. Parameters are listed only where they differ. The configuration hash covers every algorithm parameter and the seed; it does not cover the environment."),
   ];
@@ -532,10 +574,11 @@ function figureBlock(result) {
 }
 
 function downloadCsv() {
-  const cols = ["run_id", "algorithm", "seed", "native_score_kind", "native_score_direction", "native_score", "same_frame_nmse", "complexity", "wallclock_seconds", "equation_latex", "error"];
+  const cols = ["run_id", "algorithm", "seed", "native_score_kind", "native_score_direction", "native_score", "same_frame_nmse", "same_frame_terms_latex", "complexity", "wallclock_seconds", "equation_latex", "error", "derivatives", "preprocessing", "coefficients", "source", "dataset_name", "forward_error"];
   const rows = sortedRows().map((r) => [
     r.run_id, r.algorithm, r.seed, r.native_score && r.native_score.kind, r.native_score && r.native_score.direction, r.native_score && r.native_score.value,
-    r.nmse, r.complexity, wallclock(r.run_id), r.equation && r.equation.latex, r.error,
+    r.nmse, r.measured_terms?.join("; "), r.complexity, wallclock(r.run_id), r.equation && r.equation.latex, r.error,
+    r.derivatives, preprocessingLabel(r), r.coefficients_refused ? "least_squares (weak form not available)" : r.coefficients, r.source_label, page.details[r.run_id]?.dataset_name, forwardValue(r.run_id),
   ]);
   const cell = (v) => (v === null || v === undefined ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const text = [cols, ...rows].map((row) => row.map(cell).join(",")).join("\n") + "\n";
@@ -549,8 +592,8 @@ function downloadCsv() {
 
 function defaultDatasetFilter() {
   const g = selectionGroup();
-  const current = g ? g.dataset_name : null;
-  if (current && page.runs.some((r) => r.dataset_name === current)) page.filters.dataset = current;
+  const labels = g ? dataLabels(g, page.datasets) : [];
+  if (labels.length === 1) [page.filters.dataset] = labels;
 }
 
 function visibleRuns() {
@@ -559,7 +602,7 @@ function visibleRuns() {
     (r) =>
       (f.status === "all" || r.status === f.status) &&
       (f.algorithm === "all" || r.algorithm === f.algorithm) &&
-      (f.dataset === "all" || r.dataset_name === f.dataset) &&
+      (f.dataset === "all" || dataLabels(r, page.datasets).includes(f.dataset)) &&
       (f.origin === "all" || r.origin === f.origin),
   );
 }
@@ -571,13 +614,13 @@ function filterSelect(label, key, values) {
 }
 
 function filters() {
-  const distinct = (key) => [...new Set(page.runs.map((r) => r[key]).filter((v) => v !== null))].sort().map((v) => [v, v]);
+  const distinct = (read) => [...new Set(page.runs.flatMap(read).filter((v) => v !== null))].sort().map((v) => [v, v]);
   return h(
     "div",
     { class: "cmp-filters" },
     filterSelect("Status", "status", Object.entries(RUN_STATUS).map(([k, [, text]]) => [k, text])),
-    filterSelect("Algorithm", "algorithm", distinct("algorithm")),
-    filterSelect("Dataset", "dataset", distinct("dataset_name")),
+    filterSelect("Method", "algorithm", distinct((r) => r.algorithm).map(([id]) => [id, methodName(id)])),
+    filterSelect("Dataset", "dataset", distinct((r) => dataLabels(r, page.datasets))),
     filterSelect("Started from", "origin", [["ui", "this page"], ["imported", "run folders"]]),
   );
 }
@@ -597,7 +640,7 @@ function renderHistory() {
       { class: "cmp-selbar" },
       button(`Compare ${n} selected`, { kind: "primary", disabled: n < 2, onClick: () => submitCompare([...page.selected]) }),
       n ? button("Clear selection", { small: true, onClick: () => { page.selected.clear(); renderHistory(); } }) : null,
-      h("span", { class: "note" }, g ? `Selection on ${g.dataset_name}, data as loaded ${tail(g.loaded_fingerprint)}. Runs on other datasets cannot join.` : "Runs on different datasets cannot be selected together."),
+      h("span", { class: "note" }, g ? `Selection on ${dataLabel(g)}, data as loaded ${tail(g.loaded_fingerprint)}. Runs on other datasets cannot join.` : "Runs on different datasets cannot be selected together."),
     ),
     historyTable(visibleRuns()),
     h("div", { style: "margin-top:.6rem" }, page.nextCursor ? button("Load more runs", { onClick: loadMore }) : null),
@@ -605,7 +648,7 @@ function renderHistory() {
 }
 
 function historyTable(runs) {
-  const head = h("thead", null, h("tr", null, ["", "Status", "Run", "Algorithm, data, seed", "Started", "Native score", "Own nmse", "Actions"].map((t, i) => h("th", { class: i === 6 ? "num" : null, title: i === 6 ? "The run's own nmse from its record, measured as that algorithm measures it; not comparable across algorithms. Compare runs for the shared-frame value." : null }, t))));
+  const head = h("thead", null, h("tr", null, ["", "Status", "Run", "Method, data, seed", "Started", "Native score", "Own nmse", "Actions"].map((t, i) => h("th", { class: i === 6 ? "num" : null, title: i === 6 ? "The run's own nmse from its record, of the terms its search fitted, measured as that algorithm measures it; not comparable across algorithms. Compare runs for the shared-frame value." : null }, t))));
   const body = runs.length ? runs.map(historyRow) : [h("tr", null, h("td", { colspan: 8, class: "empty" }, page.runs.length ? "No run matches these filters." : "No runs yet. Start one on the Search page, or add a folder of runs above."))];
   return h("div", { class: "tablebox" }, h("table", { class: "t" }, head, h("tbody", null, body)));
 }
@@ -622,8 +665,8 @@ function historyRow(r) {
     h("td", null, box),
     h("td", null, h("span", { class: `st ${cls}` }, text), r.stop_reason ? h("span", { class: "sub" }, stopReasonText(r.stop_reason)) : null),
     h("td", null, sealed ? h("a", { class: "mono", href: href("result", r.run_id) }, r.kd_run_id || r.run_id) : h("span", { class: "mono" }, r.kd_run_id || r.run_id), lineageText(r), reason && !checked ? h("span", { class: "sub reason" }, reason) : null),
-    h("td", null, `${r.algorithm ?? "unknown"} on ${r.dataset_name ?? "unknown data"}${r.seed !== null ? `, seed ${r.seed}` : ""}`, h("span", { class: "sub" }, preprocessingLabel(r.preprocessing, r.savgol_window)), r.prior_knowledge && r.prior_knowledge.sketch ? tag("sketch", "prior") : null),
-    h("td", null, r.created_at ? fmtTime(r.created_at) : "n/a", h("span", { class: "sub" }, originText(r))),
+    h("td", null, `${r.algorithm ? methodName(r.algorithm) : "unknown"} on ${dataLabel(r)}${r.seed !== null ? `, seed ${r.seed}` : ""}`, h("span", { class: "sub", title: r.coefficients_refused ?? preprocessingLabel(r) }, choicesText(r)), r.prior_knowledge && r.prior_knowledge.sketch ? tag("sketch", "prior") : null),
+    h("td", null, r.created_at ? fmtTime(r.created_at) : "n/a", sourceTag(r.source_label), r.source_label ? null : h("span", { class: "sub path" }, originText(r))),
     h("td", null, r.native_score ? [fmtNumber(r.native_score.value), h("span", { class: "sub" }, `${r.native_score.kind}, ${r.native_score.direction === "min" ? "lower" : "higher"} is better`)] : h("span", { class: "sub" }, "no score")),
     h("td", { class: "num" }, fmtNumber(r.nmse)),
     h("td", null, h("div", { class: "actions" }, sealed ? linkButton("Open", href("result", r.run_id), { small: true }) : null, r.origin === "ui" ? linkButton("Edit and rerun", href("search", null, { clone: r.run_id }), { small: true }) : null)),
@@ -646,25 +689,26 @@ function toggle(r, on) {
 
 function foldersPanel() {
   const input = h("input", { type: "text", placeholder: "/path/to/a/folder/of/runs", "aria-label": "Folder of runs" });
+  const label = h("input", { type: "text", class: "source-name", placeholder: "Name, e.g. the program", "aria-label": "Name of the source" });
   const add = async () => {
     const path = input.value.trim();
     if (!path) throw new Error("Give the path of a folder on this machine.");
-    const src = await post("/history/sources", { path });
+    const src = await post("/history/sources", { path, label: label.value.trim() || null });
     toast(`Added ${src.path}: ${src.n_runs} runs${src.n_unsealed ? `, ${src.n_unsealed} without a record` : ""}.`);
     await loadHistory();
     renderHistory();
   };
   const own = page.runs.filter((r) => r.origin === "ui").length;
   return panel(
-    { title: "Run folders", meta: "runs started from notebooks, scripts, kd-agent or kd-bench are read in place" },
+    { title: "Run folders", meta: "runs started from notebooks, scripts or kd-agent are read in place" },
     h(
       "div",
       { class: "cmp-folders" },
       h("div", { class: "f" }, h("span", null, "This workspace", h("span", { class: "sub" }, "runs started from this page")), h("span", null, `${own} runs`)),
       page.sources.map((s) =>
-        h("div", { class: "f" }, h("span", null, h("span", { class: "p" }, s.path), h("span", { class: "sub" }, `added ${fmtTime(s.imported_at)}`)), h("span", null, `${s.n_runs} runs${s.n_unsealed ? `, ${s.n_unsealed} without a record` : ""}`)),
+        h("div", { class: "f" }, h("span", null, h("span", { class: "p" }, s.path), sourceTag(s.label), h("span", { class: "sub" }, `added ${fmtTime(s.imported_at)}`)), h("span", null, `${s.n_runs} runs${s.n_unsealed ? `, ${s.n_unsealed} without a record` : ""}`)),
       ),
     ),
-    h("form", { class: "cmp-add", onSubmit: (e) => e.preventDefault() }, input, button("Add folder", { type: "submit", onClick: add })),
+    h("form", { class: "cmp-add", onSubmit: (e) => e.preventDefault() }, input, label, button("Add folder", { type: "submit", onClick: add })),
   );
 }

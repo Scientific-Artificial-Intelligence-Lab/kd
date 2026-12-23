@@ -150,10 +150,13 @@ from kd._refit_methods import (
 from kd._weak_form import WeakDesignError, WeakFormDiagnostics, WeakFormOptions
 from kd.core.equation import Evolution, LhsSpec, active_law, render_lhs_label
 from kd.core.equation._sketch_terms import lower_term
+from kd.core.equation.rendering import scalar_equation_terms
 from kd.core.expr.constant_fit import DEFAULT_STARTS, ConstantRefit, refit_literals
 from kd.core.expr.registry import FunctionRegistry
+from kd.core.expr.stencil_margins import by_order_margins
 from kd.core.expr.term_key import structure_term_key
 from kd.core.platform.builder import resolve_lhs_defaults
+from kd.core.printed_law import printed_law
 from kd.core.small_terms import small_term_indices
 from kd.data import TabularDataset, interface_mask
 from kd.data.schema import DataTopology, compute_dataset_fingerprint
@@ -164,6 +167,7 @@ if TYPE_CHECKING:
     from kd.core.equation import Sketch
     from kd.core.equation.sketch_input import SketchSpec
     from kd.core.evaluator import EvaluationResult
+    from kd.core.executor.context import ExecutionContext
     from kd.data.schema import PDEDataset
     from kd.models import StoredSurrogate
     from kd.search.result import ExperimentResult
@@ -227,6 +231,9 @@ class ForwardError:
         boundary: Per spatial axis, ``"periodic"`` or ``"held_initial"`` (both
             endpoints held at their initial values); None when the input is
             not a grid.
+        predicted: The integrated field on the dataset's grid that ``value``
+            compares with the data; None when ``value`` is None. Not part of
+            equality or the printed form.
     """
 
     value: float | None
@@ -237,6 +244,7 @@ class ForwardError:
     input_identity: str | None = None
     interval: tuple[float, float] | None = None
     boundary: Mapping[str, str] | None = None
+    predicted: Tensor | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -305,6 +313,8 @@ def compare_results(
 
     The shared target is the dataset's LHS. This compares discovered
     structures, not the algorithms' native scores or original coefficients.
+    A term in which a variable cancels is refitted as printed
+    (``diff2_x(sub(x, u))`` as ``u_xx``), as ``forward_error`` integrates it.
     Missing equations, other forms/LHSs, and refused term evaluations are
     explicitly excluded. Other errors propagate. Inputs are never mutated.
 
@@ -338,17 +348,38 @@ def compare_results(
                 f"LHS={render_lhs_label(equation.lhs_spec)} != {comparison.lhs_label}"
             )
             continue
-        terms = [term for term, _ in active_law(equation).terms]
+        terms, coefficients = scalar_equation_terms(active_law(equation))
         if not terms:
             comparison.exclusions[name] = "equation has no terms to refit"
             continue
         try:
             comparison.evaluations[name] = evaluate_terms(
-                resolved, terms, max_order=max_order, fixed=fixed, sketch=sketch
+                resolved,
+                _printed_structure(resolved, terms, coefficients, max_order),
+                max_order=max_order,
+                fixed=fixed,
+                sketch=sketch,
             )
         except (InvalidTermsError, EvaluationFailedError) as error:
             comparison.exclusions[name] = f"unified refit refused: {error}"
     return comparison
+
+
+def _printed_structure(
+    dataset: PDEDataset,
+    terms: Sequence[str],
+    coefficients: Sequence[float],
+    max_order: int,
+) -> list[str]:
+    """The terms of a law as printed, one column a term, for a refit."""
+    printed = printed_law(dataset, terms, coefficients, max_order=max_order, refit=True)
+    return list(
+        dict.fromkeys(
+            part
+            for term, addends in zip(terms, printed, strict=True)
+            for part, _ in (addends if len(addends) < 2 else [(term, 1.0)])
+        )
+    )
 
 
 
@@ -360,6 +391,7 @@ _DEFAULT_MAX_ORDER = 2
 
 
 CV_DENOM_EPS = 1e-12
+_DISPERSION_METHODS = ("finite_diff", "weak")
 
 
 
@@ -628,7 +660,8 @@ def refit_terms(
     - ``"weak"``: integration by parts against compactly supported test
       functions on the raw field (``kd-weak-v2``, defined in
       ``kd._weak_form``): one real field, one spatial axis, a uniform grid,
-      first- or second-order evolution, and the terms ``one``, the field, its square and
+      first- or second-order evolution, and the terms ``one`` (or ``1``, the
+      constant in the terms of ``kd.law_from_equation``), the field, its square and
       cube (``n2``/``n3`` of it, or the raw products ``mul(u, u)`` and
       ``mul(mul(u, u), u)`` in either bracketing, each under its own label),
       pure spatial derivatives of order 1 to 4 (``max_order`` bounds every
@@ -641,6 +674,9 @@ def refit_terms(
       Fourth-order columns require ``max_order=4``; use
       ``WeakFormOptions(bump_degree=6)`` to reduce their quadrature error.
       The default degree 4 preserves the original numerical behavior.
+      On clean or nearly clean data the automatic spatial window is too
+      narrow and the coefficients can be wrong; ``WeakFormOptions`` names the
+      settings to pass there.
     - ``"fd2"``: the ``finite_diff`` protocol with the three-point
       second-order stencils of ``FiniteDiffProvider(accuracy=2)``
       (``kd-fd2-v1``; the third derivative is the first derivative of the
@@ -666,7 +702,7 @@ def refit_terms(
     The fit executes the input IR verbatim; spellings are not algebraically
     canonicalized. A nested derivative such as ``diff2_x(diff_x(add(u, x)))``
     is a different finite-difference column from ``u_xxx``: on one KdV
-    candidate the refitted coefficient of that term differs by 6.7% between
+    candidate the refitted coefficient of that term differs by 5.6% between
     the two spellings. To refit on a smoothed field, the caller smooths it
     first (``kd.data.savgol_smooth`` or ``kd.data.lowpass_smooth``) and passes
     the smoothed dataset. On noisy data a finite-difference refit can be much
@@ -1053,17 +1089,32 @@ def block_dispersion(
     axis: str | None = None,
     max_order: int = _DEFAULT_MAX_ORDER,
     lhs_order: int | None = None,
+    method: str = "finite_diff",
+    weak: WeakFormOptions | None = None,
 ) -> float:
     """Refit the terms on separate grid blocks and measure coefficient spread.
 
-    Two grid points are trimmed at both ends of every axis. The remaining
-    indices along the block axis are split into ``n_blocks`` contiguous runs
-    (``numpy.array_split``), each block is fitted with ``evaluate_terms``
-    (``rows=`` the block), and the result is the mean over terms of
+    The ends of the block axis are trimmed and the remaining indices are split
+    into ``n_blocks`` contiguous runs (``numpy.array_split``). Each block is
+    fitted, and the result is the mean over terms of
     ``|std(c, correction=0) / max(|mean(c)|, CV_DENOM_EPS)|``, where
-    ``CV_DENOM_EPS = 1e-12`` and ``c`` holds one term's coefficients across
-    the blocks. A law that holds on the whole grid keeps similar coefficients
-    on every block.
+    ``CV_DENOM_EPS = 1e-12`` and ``c`` holds one term's coefficients across the
+    blocks. A law that holds on the whole grid keeps similar coefficients on
+    every block.
+
+    ``method`` names the fit of a block:
+
+    - ``"finite_diff"``: ``evaluate_terms`` on the rows of the block. The
+      derivatives come from the whole grid. Every axis, the block axis
+      included, loses at both ends the points that ``trim="by_order"`` removes
+      for these terms, and never fewer than two: along a non-periodic axis two
+      for ``u_x`` or ``u_xx`` and four for ``u_xxx`` or a derivative of a
+      derivative such as ``diff_x(u_x)``.
+    - ``"weak"``: ``refit_terms(method="weak")`` on the block as a dataset of
+      its own, with the other axes whole and two points trimmed at both ends
+      of the block axis. The weak form integrates over windows, not rows, so
+      its windows must lie inside the block; each block chooses its own window
+      widths unless ``weak`` sets them.
 
     Args:
         dataset: A GRID ``PDEDataset`` (never mutated).
@@ -1071,48 +1122,115 @@ def block_dispersion(
             notation).
         n_blocks: Number of blocks; ``1`` gives ``0.0``.
         axis: Axis name to split along; default ``dataset.spatial_axes[0]``.
-        max_order: As in ``evaluate_terms``.
-        lhs_order: As in ``evaluate_terms``.
+        max_order: As in the fit of a block.
+        lhs_order: As in the fit of a block.
+        method: ``"finite_diff"`` or ``"weak"``.
+        weak: Settings of the weak form, as in ``refit_terms``; only with
+            ``method="weak"``.
 
     Returns:
         The mean coefficient of variation across blocks.
 
     Raises:
         ValueError: If the dataset is not GRID, the resolved LHS field/axis
-            is absent, or the result is non-finite.
-        InvalidTermsError: Propagated from ``evaluate_terms``.
-        EvaluationFailedError: Propagated from ``evaluate_terms`` when the
-            fit on any block is invalid.
+            is absent, ``method`` is another name, ``weak`` comes without
+            ``method="weak"``, a block is too small for its fit, or the
+            result is non-finite.
+        InvalidTermsError, NotImplementedError: A term or a dataset the method
+            refuses, propagated from the fit of a block.
+        EvaluationFailedError: Propagated when the fit on any block is
+            invalid.
     """
+    if method not in _DISPERSION_METHODS:
+        raise ValueError(
+            f"block_dispersion method must be one of {_DISPERSION_METHODS}; "
+            f"got {method!r}"
+        )
+    if weak is not None and method != "weak":
+        raise ValueError(f"weak= requires method='weak'; got method={method!r}")
     if dataset.topology is not DataTopology.GRID:
         raise ValueError("block_dispersion requires a GRID dataset")
     dataset = resolve_lhs_defaults(dataset)
-    values = dataset.get_field(dataset.lhs_field)
     axis = dataset.spatial_axes[0] if axis is None else axis
     block_axis = cast(list[str], dataset.axis_order).index(axis)
-    interior = interface_mask(
-        values, axis=0, width=0, trim={d: 2 for d in range(values.ndim)}
-    )
-    n = values.shape[block_axis]
-    shape = [1] * values.ndim
-    shape[block_axis] = n
-    indices = torch.arange(n, device=values.device).reshape(shape)
-    coefficients: list[Tensor] = []
-    for run in np.array_split(np.arange(2, n - 2), n_blocks):
-        block = interior & torch.isin(
-            indices, torch.as_tensor(run, device=values.device)
+    if method == "weak":
+        n = dataset.get_field(dataset.lhs_field).shape[block_axis]
+        runs = np.array_split(np.arange(2, n - 2), n_blocks)
+        stacked = torch.tensor(
+            [
+                refit_terms(
+                    _cropped(dataset, axis, block_axis, run),
+                    terms,
+                    method="weak",
+                    weak=weak,
+                    max_order=max_order,
+                    lhs_order=lhs_order,
+                ).coefficients
+                for run in runs
+            ],
+            dtype=torch.float64,
         )
-        fit = evaluate_terms(
-            dataset, terms, rows=block, max_order=max_order, lhs_order=lhs_order
+    else:
+        stacked = _row_block_coefficients(
+            dataset, terms, axis, n_blocks, max_order, lhs_order
         )
-        assert fit.coefficients is not None
-        coefficients.append(fit.coefficients)
-    stacked = torch.stack(coefficients)
     denom = stacked.mean(dim=0).abs().clamp_min(CV_DENOM_EPS)
     value = float((stacked.std(dim=0, correction=0) / denom).abs().mean().item())
     if not math.isfinite(value):
         raise ValueError(f"block_dispersion: non-finite measurement {value}")
     return value
+
+
+def _row_block_coefficients(
+    dataset: PDEDataset,
+    terms: Sequence[str],
+    axis: str,
+    n_blocks: int,
+    max_order: int,
+    lhs_order: int | None,
+) -> Tensor:
+    """The coefficients of ``evaluate_terms`` on each row block, one row a block."""
+    lhs_order = _resolve_lhs_order(dataset, lhs_order)
+    components = build_components(
+        dataset, max_order=max_order, lhs_order=lhs_order, provider_kind="finite_diff"
+    )
+    report = classify_terms(_require_nonempty(terms), components, max_order=max_order)
+    _handle_rejections(report, skip_invalid=False)
+    context = cast("ExecutionContext", components.context)
+    reach = by_order_margins(context, report.valid, lhs_order=lhs_order)
+    margins = [max(2, count) for count in reach.values()]
+    values = dataset.get_field(dataset.lhs_field)
+    interior = interface_mask(values, axis=0, width=0, trim=dict(enumerate(margins)))
+    dim = list(reach).index(axis)
+    n = values.shape[dim]
+    along = torch.arange(n, device=values.device)
+    along = along.reshape([n if d == dim else 1 for d in range(values.ndim)])
+    blocks = []
+    for run in np.array_split(np.arange(margins[dim], n - margins[dim]), n_blocks):
+        rows = interior & torch.isin(along, torch.as_tensor(run, device=values.device))
+        fit = fit_valid(components, report.valid, rows=rows)
+        assert fit.coefficients is not None
+        blocks.append(fit.coefficients)
+    return torch.stack(blocks)
+
+
+def _cropped(dataset: PDEDataset, axis: str, dim: int, run: np.ndarray) -> PDEDataset:
+    """The dataset with only the points ``run`` along one axis."""
+    axes, fields = dataset.axes, dataset.fields
+    assert axes is not None and fields is not None
+    info = axes[axis]
+    points = torch.as_tensor(run, device=info.values.device)
+    kept = dataclasses.replace(info, values=info.values[points], is_periodic=False)
+    return dataclasses.replace(
+        dataset,
+        axes={**axes, axis: kept},
+        fields={
+            name: dataclasses.replace(
+                data, values=data.values.index_select(dim, points)
+            )
+            for name, data in fields.items()
+        },
+    )
 
 
 def forward_error(
@@ -1128,9 +1246,11 @@ def forward_error(
 
     The RHS is ``kd.core.assemble_rhs`` of all terms (exactly-zero
     coefficients are omitted), integrated with ``kd.core.integrate_pde``
-    over the dataset's grid. The value is ``||pred - u||_2 / ||u||_2`` over
-    the full grid in float64, with ``u`` the dataset's LHS field. GRID datasets
-    whose ``lhs_order`` is not 1 are refused before integration.
+    over the dataset's grid. A term in which a variable cancels is integrated as
+    printed (``diff2_x(sub(x, u))`` as ``-u_xx``), as in a report. The value is
+    ``||pred - u||_2 / ||u||_2`` over the full grid in float64, with ``u`` the
+    dataset's LHS field. GRID datasets whose ``lhs_order`` is not 1 are refused
+    before integration.
 
     ``max_seconds`` sets a cooperative deadline on ``time.monotonic()``,
     checked before and after preparing the RHS, at every RHS evaluation and
@@ -1175,7 +1295,9 @@ def forward_error(
     identity = _forward_identity(dataset, terms, coefficients)
     if _expired(deadline):
         return ForwardError(None, "timeout", _TIMEOUT_WARNING, **identity)
-    rhs = assemble_rhs(terms, coefficients, range(len(terms)))
+    printed = printed_law(dataset, terms, coefficients)
+    law = [pair for addends in printed for pair in addends]
+    rhs = assemble_rhs([t for t, _ in law], [c for _, c in law], range(len(law)))
     if dataset.topology is DataTopology.GRID and dataset.lhs_order != 1:
         return ForwardError(
             None,
@@ -1205,7 +1327,9 @@ def forward_error(
         raise ValueError(f"forward_error: non-finite measurement {value}")
     if _expired(deadline):
         return ForwardError(None, "timeout", _TIMEOUT_WARNING, **identity)
-    return ForwardError(value, None, result.warning, **identity)
+    return ForwardError(
+        value, None, result.warning, **identity, predicted=result.predicted_field
+    )
 
 
 _TIMEOUT_WARNING = "forward_error stopped: max_seconds elapsed"

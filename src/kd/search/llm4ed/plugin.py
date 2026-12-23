@@ -360,6 +360,7 @@ class Llm4edPlugin:
                 forms=frozenset({Form.EVOLUTION}),
                 topologies=frozenset({DataTopology.GRID}),
                 provider_kind="finite_diff",
+                denoise_input=True,
                 derivative_service="plugin",
                 lhs_orders=frozenset({1}),
                 refused_fields={"functions": "non_default"},

@@ -1,8 +1,8 @@
 """Gallery: two KdV solitons, discovered by SGA and integrated forward.
 
 SGA searches the bundled KdV field (256 x 201, periodic x on [-1, 1),
-t in [0, 1]) with the documentation site's recipe: 200 generations, seed 42,
-finite-difference derivatives. The discovered equation is then integrated
+t in [0, 1]) with its default settings, seed 42 and finite-difference
+derivatives. The discovered equation is then integrated
 from the first time slice over the whole grid and drawn against the data.
 
 Outputs in ``examples/gallery/out/kdv/``:
@@ -29,7 +29,7 @@ from kd.viz.plots import plot_profile_waterfall, save_profile_animation
 from kd.viz.style import SAVE_DPI
 
 OUT = Path(__file__).parent / "out" / "kdv"
-GENERATIONS, SEED = 200, 42
+SEED = 42
 FPS, MAX_FRAMES = 12, 60
 # judge_law thresholds: the u_xxx coefficient is 0.0025 of the u*u_x one, so
 # the trimming threshold sits below that ratio; coefficients within 5 %.
@@ -44,10 +44,8 @@ environment = environment_fingerprint()
 # 1. Data: the bundled KdV benchmark, noise-free.
 dataset = kd.load_kdv()
 
-# 2. Discovery: SGA with the site's recipe.
-model = kd.Model(
-    algorithm="sga", generations=GENERATIONS, seed=SEED, verbose=False
-).fit(dataset)
+# 2. Discovery: SGA with its default settings.
+model = kd.Model(algorithm="sga", seed=SEED, verbose=False).fit(dataset)
 result = model.result_
 terms = [term for term, _ in result.equation.terms]
 coefficients = [float(scalar.value) for _, scalar in result.equation.terms]
@@ -102,7 +100,7 @@ record = {
     "seed": SEED,
     "config": result.config,
     "device": str(dataset.get_field(dataset.lhs_field).device),
-    "budget": {"generations": GENERATIONS},
+    "budget": {"generations": result.iterations},
     "iterations": result.iterations,
     "early_stopped": result.early_stopped,
     "cost": result.run_record.to_dict()["cost"],

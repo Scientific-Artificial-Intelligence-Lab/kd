@@ -89,10 +89,28 @@ function mount(el, makeOption, data, initOpts = {}) {
 
 const pairs = (x, y) => x.map((v, i) => [v, y[i]]);
 
+/** A step of 1, 2, 2.5 or 5 times a power of ten that cuts `span` into about n parts. */
+function niceStep(span, n) {
+  const raw = span / n;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw * 0.999);
+}
+
+/** Axis limits around [lo, hi] at whole steps, for a chart that cuts off a noisy curve. */
+export function niceRange(lo, hi) {
+  if (lo === hi) return [lo - 1, hi + 1];
+  const pad = 0.1 * (hi - lo);
+  const step = niceStep(hi - lo + 2 * pad, 4);
+  return [Math.floor((lo - pad) / step) * step, Math.ceil((hi + pad) / step) * step];
+}
+
 /**
  * Line chart. data: {
- *   series: [{ name, x: number[], y: number[], step: false }],
+ *   series: [{ name, x: number[], y: number[], step: false, style }],
+ *       style: { color, width, opacity, dashed } replaces the series colour,
  *   xLabel, yLabel, logY: false,
+ *   yRange: [lo, hi]              limits of the y axis; curves are cut off at them,
+ *   endLabels: true               each name again at the end of its line,
  *   marks: [{ x, y, label }]      points drawn on top (e.g. where the best equation changed),
  *   remainingFrom: x             shade from x to xMax as "remaining budget",
  *   xMax                          end of the x axis (default: data end)
@@ -105,18 +123,20 @@ export function linePlot(el, data) {
 
 function lineOption(d) {
   const many = d.series.length > 1;
+  const named = many && d.endLabels !== false;
+  const color = (s, i) => (s.style && s.style.color) || SERIES[i % SERIES.length];
   const series = d.series.map((s, i) => ({
     type: "line",
     name: s.name,
     data: pairs(s.x, s.y),
     step: s.step ? "end" : false,
     showSymbol: false,
-    lineStyle: { width: 2, color: SERIES[i % SERIES.length] },
-    itemStyle: { color: SERIES[i % SERIES.length] },
-    endLabel: many ? { show: true, formatter: s.name, color: INK, fontFamily: FONT } : undefined,
+    lineStyle: { width: 2, ...s.style, color: color(s, i), type: s.style && s.style.dashed ? "dashed" : "solid" },
+    itemStyle: { color: color(s, i) },
+    endLabel: named ? { show: true, formatter: s.name, color: INK, fontFamily: FONT } : undefined,
     // Lines that end at the same value (a periodic field at its boundary) would
     // print their names on top of each other.
-    labelLayout: many ? { moveOverlap: "shiftY" } : undefined,
+    labelLayout: named ? { moveOverlap: "shiftY" } : undefined,
     markArea:
       i === 0 && d.remainingFrom !== undefined && d.remainingFrom !== null
         ? { silent: true, itemStyle: { color: "#f5f4f0" }, label: { color: INK_2, fontFamily: FONT }, data: [[{ name: "remaining budget", xAxis: d.remainingFrom }, { xAxis: d.xMax ?? "max" }]] }
@@ -134,8 +154,8 @@ function lineOption(d) {
     });
   }
   return {
-    ...base({ right: many ? 96 : 24, top: many ? 34 : 18 }),
-    legend: many ? { top: 0, textStyle: { color: INK_2, fontFamily: FONT }, data: d.series.map((s) => s.name) } : undefined,
+    ...base({ right: named ? 96 : 24, top: many ? 34 : 18, ...(d.yRange ? { left: 52, bottom: 40 } : {}) }),
+    legend: many ? { type: "scroll", top: 0, right: named ? "center" : 12, icon: named ? undefined : "path://M0,0H14V2H0Z", textStyle: { color: INK_2, fontFamily: FONT }, data: d.series.map((s) => s.name) } : undefined,
     tooltip: {
       ...TOOLTIP,
       trigger: "axis",
@@ -143,7 +163,7 @@ function lineOption(d) {
       valueFormatter: (v) => fmtNumber(v),
     },
     xAxis: { ...axis(d.xLabel), max: d.xMax ?? undefined },
-    yAxis: axis(d.yLabel, { log: d.logY }),
+    yAxis: { ...axis(d.yLabel, { log: d.logY }), ...(d.yRange ? { min: d.yRange[0], max: d.yRange[1], splitNumber: 3 } : {}) },
     series,
   };
 }
@@ -224,8 +244,12 @@ const coordLabel = (v) => fmtNumber(v, 3);
 /**
  * Heatmap of a grid FieldSlice over two axes (rows follow axes[0], drawn
  * upward; columns follow axes[1], drawn to the right, as kd's plot_field draws
- * u(x, t)). opts: { diverging: false } uses kd_div on a scale symmetric about
- * zero (for signed differences); otherwise viridis over the shown range.
+ * u(x, t)). opts:
+ *   diverging: false   kd_div on a scale symmetric about zero (signed differences);
+ *                      otherwise viridis
+ *   range: [lo, hi]    the colour scale; default: the shown values
+ *   strip: false       a low panel of a stack: a short colour bar beside it, and
+ *                      the column axis is labelled only with columnAxis: true
  * null values (non-finite) are left blank.
  */
 export function fieldHeatmap(el, slice, opts = {}) {
@@ -249,7 +273,44 @@ function valueRange(values, diverging) {
   return lo === hi ? [lo - 1, hi + 1] : [lo, hi];
 }
 
-function heatmapOption(s, { diverging = false } = {}) {
+/** The smallest and largest finite value of some FieldSlices, for one colour scale. */
+export const commonRange = (...slices) => valueRange(slices.flatMap((s) => s.values.flat()), false);
+
+/** Category labels at round values: index of the nearest grid point -> its text. */
+function roundTicks(coords, n) {
+  const lo = Math.min(...coords);
+  const hi = Math.max(...coords);
+  const spacing = (hi - lo) / (coords.length - 1);
+  // Cells of one size: a round value is written on the cell that holds it. On an
+  // uneven grid the cells are not to scale, and each label is its own coordinate.
+  const even = coords.every((c, i) => i === 0 || Math.abs(Math.abs(c - coords[i - 1]) - spacing) < 1e-3 * spacing);
+  const ticks = new Map();
+  if (lo === hi) return ticks.set(0, coordLabel(lo));
+  const step = niceStep(hi - lo, n);
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k += 1) {
+    const value = k * step;
+    let nearest = 0;
+    coords.forEach((c, i) => {
+      if (Math.abs(c - value) < Math.abs(coords[nearest] - value)) nearest = i;
+    });
+    ticks.set(nearest, coordLabel(even ? value : coords[nearest]));
+  }
+  return ticks;
+}
+
+/** A category axis of grid coordinates labelled at round values. */
+function gridAxis(name, coords, n, extra = {}) {
+  const ticks = roundTicks(coords, n);
+  return {
+    ...axis(name, { type: "category", data: coords.map(coordLabel) }),
+    splitLine: { show: false },
+    axisTick: { show: false },
+    axisLabel: { color: INK_2, fontFamily: FONT, fontSize: 12, interval: (i) => ticks.has(i), formatter: (_, i) => ticks.get(i), hideOverlap: true },
+    ...extra,
+  };
+}
+
+function heatmapOption(s, { diverging = false, range = null, strip = false, columnAxis = !strip } = {}) {
   const [rowAxis, colAxis] = s.axes;
   const rows = s.coordinates[rowAxis];
   const cols = s.coordinates[colAxis];
@@ -261,27 +322,29 @@ function heatmapOption(s, { diverging = false } = {}) {
       flat.push(v);
     }),
   );
-  const [lo, hi] = valueRange(flat, diverging);
+  const [lo, hi] = range ?? valueRange(flat, diverging);
+  const scale = [fmtNumber(hi, strip ? 2 : 3), fmtNumber(lo, strip ? 2 : 3)];
   return {
-    ...base({ right: 86, left: 70 }),
+    ...base(strip ? { left: 44, right: 64, top: 4, bottom: columnAxis ? 38 : 6 } : { right: 86, left: 70 }),
     tooltip: {
       ...TOOLTIP,
       trigger: "item",
       formatter: (p) => `${rowAxis} ${coordLabel(rows[p.value[1]])}, ${colAxis} ${coordLabel(cols[p.value[0]])}<br>${s.field} ${p.value[2] === "-" ? "not finite" : fmtNumber(p.value[2])}`,
     },
-    xAxis: { ...axis(colAxis, { type: "category", data: cols.map(coordLabel) }), splitLine: { show: false }, axisTick: { show: false }, axisLabel: { color: INK_2, fontFamily: FONT, fontSize: 11, interval: Math.max(0, Math.ceil(cols.length / 8) - 1) } },
-    yAxis: { ...axis(rowAxis, { type: "category", data: rows.map(coordLabel) }), splitLine: { show: false }, axisTick: { show: false }, axisLabel: { color: INK_2, fontFamily: FONT, fontSize: 11, interval: Math.max(0, Math.ceil(rows.length / 6) - 1) } },
+    xAxis: gridAxis(columnAxis ? colAxis : "", cols, strip ? 5 : 6, columnAxis ? { nameGap: strip ? 22 : 28 } : { axisLabel: { show: false } }),
+    yAxis: gridAxis(rowAxis, rows, strip ? 4 : 5, strip ? { nameGap: 26 } : {}),
     visualMap: {
       min: lo,
       max: hi,
       calculable: false,
       orient: "vertical",
-      right: 8,
-      top: "middle",
-      itemHeight: 180,
-      itemWidth: 12,
-      text: [fmtNumber(hi, 3), fmtNumber(lo, 3)],
-      textStyle: { color: INK_2, fontFamily: FONT, fontSize: 11 },
+      right: strip ? 0 : 8,
+      top: strip ? 0 : "middle",
+      itemHeight: strip ? 44 : 180,
+      itemWidth: strip ? 9 : 12,
+      textGap: strip ? 2 : 10,
+      text: scale,
+      textStyle: { color: INK_2, fontFamily: FONT, fontSize: 12 },
       inRange: { color: diverging ? KD_DIV : VIRIDIS },
     },
     series: [{ type: "heatmap", data: cells, progressive: 0, emphasis: { disabled: true } }],

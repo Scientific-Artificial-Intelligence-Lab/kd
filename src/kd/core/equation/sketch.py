@@ -26,7 +26,14 @@ from kd.core.equation.signature import (
     law_term_key,
 )
 from kd.core.equation.types import Equation, Evolution, LhsSpec, Regression
-from kd.core.expr.jet import JetExpansion, Monomial, jet_expansion, jet_monomials
+from kd.core.expr.expansion import ExpansionTooLongError
+from kd.core.expr.jet import (
+    JetExpansion,
+    Monomial,
+    jet_expansion,
+    jet_monomials,
+    jet_shares,
+)
 from kd.core.expr.term_features import (
     ColumnFingerprint,
     TermFeatures,
@@ -395,6 +402,7 @@ class _AnchorColumn:
     term_ir: str
     fingerprint: ColumnFingerprint
     expansion: JetExpansion
+    monomials: frozenset[Monomial]
 
 
 @lru_cache(maxsize=256)
@@ -407,6 +415,7 @@ def _anchor_columns(sketch: Sketch) -> tuple[_AnchorColumn, ...]:
                 term_ir=anchor.term_ir,
                 fingerprint=column_fingerprint(analyze_term(key, sketch.vocabulary)),
                 expansion=jet_expansion(key, sketch.vocabulary),
+                monomials=jet_monomials(key, sketch.vocabulary),
             )
         )
     return tuple(columns)
@@ -428,12 +437,11 @@ def _spelled(key: str, features: TermFeatures, sketch: Sketch) -> _AnchorColumn 
 
 
 def _carried(key: str, sketch: Sketch) -> _AnchorColumn | None:
-    monomials = jet_monomials(key, sketch.vocabulary)
     return next(
         (
             column
             for column in _anchor_columns(sketch)
-            if any(monomial in monomials for monomial, _ in column.expansion)
+            if jet_shares(key, sketch.vocabulary, column.monomials)
         ),
         None,
     )
@@ -548,14 +556,18 @@ def _key_admission(
     try:
         features = analyze_term(key, sketch.vocabulary)
         pinned = key in pinned_keys or bool(
-            pinned_monomials
-            and jet_monomials(key, sketch.vocabulary) & pinned_monomials
+            pinned_monomials and jet_shares(key, sketch.vocabulary, pinned_monomials)
         )
         spelled = (
             column_fingerprint(features) in anchor_fingerprints
             and _spelled(key, features, sketch) is not None
         )
         carried = None if spelled or not sketch.anchored else _carried(key, sketch)
+    except ExpansionTooLongError:
+        return (
+            f"term {term_ir!r} is too long to be checked against the pinned and "
+            "anchored columns"
+        )
     except ValueError:
         return f"term {term_ir!r} is outside the sketch vocabulary"
     if pinned:

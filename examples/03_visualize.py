@@ -4,8 +4,8 @@ After ``model.fit(...)``, kd can render a multi-figure HTML report
 showing convergence curves, term importance, residuals, the discovered
 equation as a tree, and more.
 
-Uses the built-in Chafee-Infante benchmark (real PDE data bundled
-with kd). Output goes to ``examples/out/chafee_infante/``.
+Uses the Chafee-Infante benchmark field bundled with kd. Output goes to
+``examples/out/chafee_infante/``.
 
 Run: python examples/03_visualize.py
       open examples/out/chafee_infante/report.html
@@ -20,16 +20,8 @@ dataset = kd.load_chafee_infante()
 print(f"Loaded: {dataset.name}, ground truth: {dataset.ground_truth}")
 kd.preview(dataset)
 
-# 2. Fit. Chafee-Infante has a richer term library than Burgers, so we
-# bump the SGA budget above the defaults.
-model = kd.Model(
-    algorithm="sga",
-    generations=60,
-    population=20,
-    seed=0,
-    verbose=False,
-)
-model.fit(dataset)
+# 2. Fit with SGA's default settings.
+model = kd.Model(algorithm="sga", seed=0, verbose=False).fit(dataset)
 
 print()
 print(f"Discovered: {model.result_.equation}")

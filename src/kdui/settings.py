@@ -91,6 +91,8 @@ class Settings:
 
     hard_slack_seconds: float = 120.0
     light_hard_seconds: float = 1800.0
+    forward_check_seconds: float = 600.0
+    forward_field_max_cells: int = 20_000
     kill_grace_seconds: float = 45.0
 
     checkpoint_every: int = 10

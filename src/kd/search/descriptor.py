@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -118,6 +119,7 @@ class InstrumentMode:
     topologies: frozenset[DataTopology]
     provider_kind: str
     derivative_service: Literal["platform", "plugin", "none"] = "none"
+    denoise_input: bool = False
     requires_surrogate: bool = False
     config_values: Mapping[str, Any] = field(default_factory=dict)
     component_fields: Mapping[str, str] = field(default_factory=dict)
@@ -131,7 +133,10 @@ class InstrumentMode:
     order_params: Mapping[int, Mapping[str, Any]] = field(default_factory=dict)
     required_params: frozenset[str] = frozenset()
 
+
+
     default_overrides: Mapping[str, Any] = field(default_factory=dict)
+    overrides_as_group: bool = True
 
     refused_fields: Mapping[str, Literal["any", "non_default"]] = field(
         default_factory=dict
@@ -483,6 +488,7 @@ def tool_schema(plugin_cls: type[FacadeWiringContract]) -> dict[str, Any]:
                 if mode.derivative_service == "platform"
                 else [],
                 "requires_surrogate": mode.requires_surrogate,
+                "denoise_input": mode.denoise_input,
                 "config_values": dict(mode.config_values),
                 "component_fields": dict(mode.component_fields),
                 "description": mode.description,
@@ -499,7 +505,8 @@ def tool_schema(plugin_cls: type[FacadeWiringContract]) -> dict[str, Any]:
                     for order, params in mode.order_params.items()
                 },
                 "required_params": sorted(mode.required_params),
-                "default_overrides": dict(mode.default_overrides),
+                "default_overrides": copy.deepcopy(dict(mode.default_overrides)),
+                "overrides_as_group": mode.overrides_as_group,
                 "refused_fields": dict(mode.refused_fields),
                 "field_names": None
                 if mode.field_names is None

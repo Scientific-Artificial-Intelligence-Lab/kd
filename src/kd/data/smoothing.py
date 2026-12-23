@@ -49,4 +49,5 @@ def savgol_smooth(
         noise_level=dataset.noise_level,
         ground_truth=dataset.ground_truth,
         source=dataset.source,
+        smoothed_by="savgol",
     )

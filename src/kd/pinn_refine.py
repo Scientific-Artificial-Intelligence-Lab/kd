@@ -16,8 +16,6 @@ from kd.data._prediction import _predicted_dataset
 from kd.data.schema import DataTopology, PDEDataset
 from kd.search.discover.config import PINNConfig
 
-_DISCOVER = PINNConfig()
-
 
 @dataclass(frozen=True)
 class PinnRefinement:
@@ -50,13 +48,13 @@ def refine_pinn(
     device: str | torch.device | None = None,
     seed: int = 0,
     max_seconds: float | None = None,
-    hidden_layers: int = _DISCOVER.number_layer,
-    hidden_width: int = _DISCOVER.n_hidden,
-    activation: Literal["tanh", "sin", "relu"] = _DISCOVER.activation,
-    lr: float = _DISCOVER.lr,
-    residual_weight: float = _DISCOVER.coef_pde,
-    n_collocation: int = _DISCOVER.n_collocation,
-    collocation_cut_ratio: float = _DISCOVER.collocation_cut_ratio,
+    hidden_layers: int = 8,
+    hidden_width: int = 20,
+    activation: Literal["tanh", "sin", "relu"] = "tanh",
+    lr: float = 0.001,
+    residual_weight: float = 1.0,
+    n_collocation: int = 50_000,
+    collocation_cut_ratio: float = 0.05,
 ) -> PinnRefinement:
     resolved = _checked_dataset(dataset)
     _check_budget(epochs, pretrain_epochs, max_seconds)

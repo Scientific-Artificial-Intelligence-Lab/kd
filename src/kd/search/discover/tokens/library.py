@@ -20,7 +20,7 @@ class TokenType(Enum):
 _DIFF_OPERATORS: frozenset[str] = frozenset({
     "diff", "diff2", "diff3", "diff4",
     "diff_x", "diff2_x", "diff3_x", "diff4_x",
-    "diff_y", "diff2_y",
+    "diff_y", "diff2_y", "diff3_y",
     "diff_t", "diff2_t",
 })
 _SPECIAL_DIFF_OPERATORS: frozenset[str] = frozenset({"lap"})
@@ -56,6 +56,7 @@ _OPERATOR_ARITIES: dict[str, int] = {
     "diff4_x": 1,
     "diff_y": 1,
     "diff2_y": 1,
+    "diff3_y": 1,
     "diff_t": 1,
     "diff2_t": 1,
     "lap": 1,
@@ -66,7 +67,7 @@ _OPERATOR_ARITIES: dict[str, int] = {
 _DIFF_ORDERS: dict[str, int] = {
     "diff": 1, "diff2": 2, "diff3": 3, "diff4": 4,
     "diff_x": 1, "diff2_x": 2, "diff3_x": 3, "diff4_x": 4,
-    "diff_y": 1, "diff2_y": 2,
+    "diff_y": 1, "diff2_y": 2, "diff3_y": 3,
     "diff_t": 1, "diff2_t": 2,
     "lap": 2,
 }
@@ -113,6 +114,7 @@ _OPERATOR_COMPLEXITIES: dict[str, int] = {
     "diff4_x": 5,
     "diff_y": 2,
     "diff2_y": 3,
+    "diff3_y": 4,
     "diff_t": 2,
     "diff2_t": 3,
 

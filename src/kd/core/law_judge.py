@@ -81,11 +81,11 @@ def _labelled(polynomial: _Polynomial) -> dict[str, float]:
     )
 
 
-def _derivative_name(
-    left: str, axes: Sequence[str], fields: Sequence[str]
-) -> str | None:
+def _left_side(left: str, axes: Sequence[str], fields: Sequence[str]) -> str | None:
     ode = {f"d{field}_d{axis}": f"{field}_{axis}" for field in fields for axis in axes}
     name = ode.get(left, left)
+    if name in fields:
+        return name
     derivative = parse_compound_derivative(
         name, known_fields=set(fields), known_axes=set(axes)
     )
@@ -96,16 +96,16 @@ def law_from_equation(
     equation: str, *, axes: Sequence[str], fields: Sequence[str] = ("u",)
 ) -> ParsedLaw:
     if equation.count("=") != 1:
-        raise ValueError(f"A truth equation needs exactly one '=', got {equation!r}")
+        raise ValueError(f"An equation needs exactly one '=', got {equation!r}")
     left, right = (side.strip() for side in equation.split("="))
-    if right == "0":
-        lhs, expression = None, left
+    if "0" in (left, right):
+        lhs, expression = None, left if right == "0" else right
     else:
-        lhs, expression = _derivative_name(left, axes, fields), right
+        lhs, expression = _left_side(left, axes, fields), right
         if lhs is None:
             raise ValueError(
-                f"The left side {left!r} of {equation!r} is not a derivative of "
-                f"a field in {sorted(fields)}"
+                f"The left side {left!r} of {equation!r} is neither a field in "
+                f"{sorted(fields)} nor a derivative of one"
             )
     polynomial = jet_polynomial(
         expression.replace("^", "**"), _vocabulary(axes, fields)

@@ -15,7 +15,7 @@ from kd.core.equation.sketch import PinnedTerm
 from kd.core.equation.sketch_builder import dataset_vocabulary
 from kd.core.equation.sketch_input import SketchSpec
 from kd.core.evaluator import EvaluationResult, Evaluator
-from kd.core.expr.jet import Monomial, jet_monomials
+from kd.core.expr.jet import Monomial, jet_monomials, jet_shares
 from kd.core.linear_solve import r2_score
 from kd.core.metrics import aic, nmse
 from kd.core.platform.builder import lower_target, resolve_lhs_defaults
@@ -141,7 +141,7 @@ def _expansion(term: str, key: str, vocabulary: TermVocabulary) -> frozenset[Mon
 
 
 def place_fixed(constraint: FixedConstraint, terms: Sequence[str]) -> FixedPlacement:
-    identities, rejected = _identities(terms, constraint.vocabulary)
+    identities, rejected = _identities(terms, constraint)
     keys = list(constraint.law)
     matched: dict[int, float] = {}
     appended: list[tuple[str, float]] = []
@@ -179,14 +179,18 @@ def place_fixed(constraint: FixedConstraint, terms: Sequence[str]) -> FixedPlace
 
 
 def _identities(
-    terms: Sequence[str], vocabulary: TermVocabulary
+    terms: Sequence[str], constraint: FixedConstraint
 ) -> tuple[dict[int, tuple[str, float, frozenset[Monomial]]], dict[str, str]]:
+    vocabulary = constraint.vocabulary
+    pinned = frozenset().union(*constraint.monomials)
     identities: dict[int, tuple[str, float, frozenset[Monomial]]] = {}
     rejected: dict[str, str] = {}
     for i, term in enumerate(terms):
         try:
             key, sign = law_term_entry(lower_term(term), 1.0)
-            identities[i] = (key, sign, jet_monomials(key, vocabulary))
+            shares = jet_shares(key, vocabulary, pinned)
+            monomials = jet_monomials(key, vocabulary) if shares else frozenset()
+            identities[i] = (key, sign, monomials)
         except ValueError as exc:
             rejected[term] = (
                 "fixed: no law identity or jet expansion to compare with the "

@@ -1,4 +1,30 @@
-"""kd - Symbolic regression platform for PDE discovery."""
+"""kd - Symbolic regression platform for PDE discovery.
+
+A first run, checked by a second algorithm::
+
+    import kd
+    dataset = kd.load_burgers() # own data: kd.load("run.mat", coords=..., fields=...)
+    first = kd.Model(algorithm="sga", seed=0).fit(dataset)
+    second = kd.Model(algorithm="pysindy").fit(dataset)
+    print(first.result_.equation, second.result_.equation)
+
+Start with ``"sga"``, ``"discover"`` and ``"pysindy"``: seconds to a few minutes on a
+1-D grid. ``"pysr"`` and ``"eqgpt"`` take 6 to 9 minutes, ``"dlga"`` hours. When two
+algorithms disagree on clean data, try other seeds, more ``generations`` or a third
+algorithm. From about 1.5 % noise on, the equation can be wrong, and ``fit`` says so.
+Try then derivatives from a neural network (about 10 minutes with 4 CPU threads; about
+20 seconds on an A100 with ``device="cuda"``)::
+
+    from dataclasses import replace
+    recipe = replace(kd.models.DLGA_NN_1, max_epochs=5000)
+    smooth = kd.network_smooth(dataset, recipe=recipe, seed=0)
+    second = kd.Model(algorithm="sga", seed=0).fit(smooth.dataset)
+
+or ``kd.Model(algorithm="discover", pinn={}, seed=0).fit(dataset)`` (15 to 60
+minutes), and compare the equations with ``kd.forward_error``. All steps:
+https://scientific-artificial-intelligence-lab.github.io/kd/data/noise/
+The full guide: https://scientific-artificial-intelligence-lab.github.io/kd/llms.txt
+"""
 
 from typing import TYPE_CHECKING
 
@@ -46,6 +72,7 @@ from kd.core.expr.sympy_bridge import (
 from kd.core.interrupt import SearchInterrupted
 from kd.core.law_judge import ParsedLaw, TermVerdict, judge_law, law_from_equation
 from kd.core.linear_solve import register_sparse_solver, sparse_solvers
+from kd.core.printed_law import printed_terms
 from kd.core.rates import RateSummary, paired_exact_test, rate_summary, wilson_interval
 from kd.core.recovery import (
     RecoveryVerdict,
@@ -66,9 +93,12 @@ from kd.data import (
     DatasetSource,
     DatasetSpec,
     DataTopology,
+    Denoising,
     FieldData,
+    FieldDenoising,
     NetworkSmoothing,
     NetworkSmoothingQuality,
+    NoisyDataWarning,
     PDEDataset,
     TabularDataset,
     TaskType,
@@ -76,6 +106,7 @@ from kd.data import (
     TrajectorySet,
     add_noise,
     compute_dataset_fingerprint,
+    denoise,
     derivative_field,
     derivative_target,
     generate_advection_data,
@@ -184,7 +215,7 @@ from kd.search.result import ExperimentResult
 from kd.search.sga import SGAConfig
 from kd.term_votes import TermVoteResult, TermVoteRow, vote_terms
 
-__version__ = "0.10.0"
+__version__ = "0.11.0"
 
 
 
@@ -227,6 +258,7 @@ __all__ = [
     "DatasetReport",
     "DatasetSource",
     "DatasetSpec",
+    "Denoising",
     "DiscoverConfig",
     "EqGPTConfig",
     "EvaluationFailedError",
@@ -234,6 +266,7 @@ __all__ = [
     "ExperimentResult",
     "FINAL_STATUS_COMPLETED",
     "FieldData",
+    "FieldDenoising",
     "FieldReport",
     "FormattedEquation",
     "ForwardError",
@@ -247,6 +280,7 @@ __all__ = [
     "Model",
     "NetworkSmoothing",
     "NetworkSmoothingQuality",
+    "NoisyDataWarning",
     "PDEDataset",
     "ParsedLaw",
     "PinnRefinement",
@@ -287,6 +321,7 @@ __all__ = [
     "add_noise",
     "block_dispersion",
     "compute_dataset_fingerprint",
+    "denoise",
     "derivative_field",
     "derivative_provider",
     "derivative_providers",
@@ -350,6 +385,7 @@ __all__ = [
     "predict_terms",
     "preview",
     "preview_report",
+    "printed_terms",
     "rate_summary",
     "refine_pinn",
     "refit_constants",

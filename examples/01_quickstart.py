@@ -1,7 +1,7 @@
-"""Example 01 - Quickstart: discover the Burgers equation in ~30 lines.
+"""Example 01 - Quickstart: discover the Burgers equation from its field.
 
-This generates synthetic Burgers data so you can see kd work end-to-end
-in 30 seconds. For your own scientific data, see ``02_your_data.py``.
+The data are generated here, so the equation behind them is known and the
+answer can be checked. For your own data, see ``02_your_data.py``.
 
 Burgers: u_t + u * u_x - 0.1 * u_xx = 0 (i.e., u_t = -u * u_x + 0.1 * u_xx)
 
@@ -14,13 +14,9 @@ import kd
 dataset = kd.generate_burgers_data(nx=64, nt=32, nu=0.1, seed=0)
 print(f"Ground truth: {dataset.ground_truth}")
 
-# 2. Configure the model. Defaults are reasonable for a quick demo.
-model = kd.Model(
-    algorithm="sga",
-    generations=30,
-    population=15,
-    seed=0,
-)
+# 2. Choose the algorithm. The search settings are its defaults; the seed
+# makes the run repeatable.
+model = kd.Model(algorithm="sga", seed=0)
 
 # 3. Fit. Progress prints to stdout because verbose=True (default).
 model.fit(dataset)

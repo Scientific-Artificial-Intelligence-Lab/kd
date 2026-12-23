@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-from importlib.metadata import version
 from pathlib import Path
 from typing import TypeVar
 
@@ -23,6 +22,7 @@ from kdui.models import (
     PreprocessPreviewCall,
     PreprocessPreviewRequest,
 )
+from kdui.scheduler import cached_snapshot
 from kdui.settings import Settings
 
 router = APIRouter(tags=["capabilities"])
@@ -67,14 +67,8 @@ def _refresh(settings: Settings) -> Capabilities:
 
 @router.get("/capabilities", response_model=Capabilities)
 def read_capabilities(settings: SettingsDep) -> Capabilities:
-    path = settings.workspace.capabilities_file
-    if path.exists():
-        snapshot = CapabilitySnapshot.model_validate_json(
-            path.read_text(encoding="utf-8")
-        )
-        if snapshot.kd_version == version("sail-kd"):
-            return Capabilities(snapshot=snapshot)
-    return _refresh(settings)
+    snapshot = cached_snapshot(settings.workspace)
+    return _refresh(settings) if snapshot is None else Capabilities(snapshot=snapshot)
 
 
 @router.post("/capabilities/refresh", response_model=Capabilities)
