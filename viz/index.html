@@ -63,6 +63,8 @@
     
       <link rel="stylesheet" href="../stylesheets/view3d.css?v=74ae709e">
     
+      <link rel="stylesheet" href="../stylesheets/coefficients.css?v=ff969221">
+    
       <link rel="stylesheet" href="../javascripts/katex/katex.min.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
@@ -1050,6 +1052,8 @@
       
         
       
+        
+      
     
     
     
@@ -1117,6 +1121,34 @@
     
   
     Figure generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="search-animation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Search animation
   
 
     
@@ -2731,6 +2763,8 @@
       
         
       
+        
+      
     
     
     
@@ -2781,6 +2815,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gallery/coefficients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adjust the coefficients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -3080,7 +3142,9 @@
 can also expose diagnostic figures for its own search process, including
 population statistics, policy training, language-model proposals and sparse fits.
 This page explains the shared figure types and the algorithm-specific diagnostics.
-<a href="howto/">Figure generation</a> covers the calls for your own run; the
+<a href="howto/">Figure generation</a> covers the calls for your own run,
+<a href="search-animation/">Search animation</a> the movie of a search for slides (from the next
+release on), and the
 <a href="gallery/">figure gallery</a> contains all figures and reading notes from one SGA-PDE run.</p>
 <h2 id="platform-figures">Platform figures</h2>
 <p>Whichever algorithm ran, <code>VizEngine</code> draws the same group: best score per
@@ -3331,6 +3395,11 @@ the complete set for the algorithm that ran.</p>
 <tr>
 <td>Save profile animation</td>
 <td><code>kd.viz.plots.save_profile_animation(dataset, integration_result, output_path)</code></td>
+<td>platform</td>
+</tr>
+<tr>
+<td>Save search animation</td>
+<td><code>kd.viz.plots.save_search_animation(result, dataset, output_path)</code></td>
 <td>platform</td>
 </tr>
 <tr>

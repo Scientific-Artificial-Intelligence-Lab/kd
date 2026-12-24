@@ -63,6 +63,8 @@
     
       <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
+      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=ff969221">
+    
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
@@ -1046,6 +1048,8 @@
       
         
       
+        
+      
     
     
     
@@ -1113,6 +1117,34 @@
     
   
     Figure generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../viz/search-animation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Search animation
   
 
     
@@ -1768,6 +1800,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#kd.Model.save_search_animation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;save_search_animation
       
     </span>
   </a>
@@ -3008,6 +3051,8 @@
       
         
       
+        
+      
     
     
     
@@ -3058,6 +3103,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/coefficients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adjust the coefficients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -3367,6 +3440,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#kd.Model.save_search_animation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;save_search_animation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#kd.Model.train_surrogate" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3558,7 +3642,11 @@ what <code>best_score_</code> measures in
 <a href="../../design/scores/">Score conventions and comparability</a>.</p>
 <p>After <code>fit</code>, <code>report(output_dir)</code> renders the figures this fit supports and
 an HTML report into <code>output_dir</code>, as described under
-<a href="../../viz/howto/">Figure generation</a>. <code>fit(sketch=...)</code> takes a partially
+<a href="../../viz/howto/">Figure generation</a>, and <code>save_search_animation(path)</code> saves
+the movie described under <a href="../../viz/search-animation/">Search animation</a>.
+<code>save_search_animation</code> and the argument <code>field_cmap</code> of <code>report</code> will be part of the
+next release; KD 0.11.0 does not have them.
+<code>fit(sketch=...)</code> takes a partially
 specified equation built with <code>kd.Sketch</code>: pinned terms with fixed
 coefficients, anchored terms whose coefficients are fitted, and holes for
 unknown terms. How far each algorithm mode enforces each clause is declared
@@ -4128,12 +4216,39 @@ in its schema; the clauses are described under
     <span class="o">*</span><span class="p">,</span>
     <span class="n">animate</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">include_ground_truth</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="kd.viz.report.ReportResult">ReportResult</span></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Render every figure this fit supports and one HTML page into <code>output_dir</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="kd.Model.save_search_animation" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">save_search_animation</span>
+
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">save_search_animation</span><span class="p">(</span>
+    <span class="n">output_path</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="pathlib.Path">Path</span></span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">seconds</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">=</span> <span class="mf">20.0</span><span class="p">,</span>
+    <span class="n">fps</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">20</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Save a movie of the search: each new best equation and its solution.</p>
 
 
     </div>

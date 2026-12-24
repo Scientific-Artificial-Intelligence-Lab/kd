@@ -63,6 +63,8 @@
     
       <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
+      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=ff969221">
+    
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
@@ -1046,6 +1048,8 @@
       
         
       
+        
+      
     
     
     
@@ -1113,6 +1117,34 @@
     
   
     Figure generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../viz/search-animation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Search animation
   
 
     
@@ -2848,6 +2880,8 @@
       
         
       
+        
+      
     
     
     
@@ -2898,6 +2932,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/coefficients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adjust the coefficients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -3225,7 +3287,8 @@
 an HTML report that embeds them. <code>Model.report(output_dir)</code> runs the same pass
 with the result, the algorithm and the dataset of that fit, and returns a
 <code>ReportResult</code> listing the figure paths, the report path and a warning for
-each figure that was skipped or degraded. The report and the panels each
+each figure that was skipped or degraded. The argument <code>field_cmap</code> will be part of
+the next release; KD 0.11.0 does not have it. The report and the panels each
 algorithm adds are described under <a href="../../viz/">Visualization</a>; the functions
 that draw one figure each are listed under <a href="../plots/">Plot functions</a>.</p>
 <p><code>kd.preview</code> and <code>kd.preview_report</code> inspect a dataset before a fit and draw
@@ -3271,6 +3334,16 @@ that <code>preview</code> does not print.</p>
           –
           <div class="doc-md-description">
             <p>Extra matplotlib rcParams merged on top of DEFAULT_STYLE.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>field_cmap</code></b>
+              (<code><span title="str">str</span> | <span title="matplotlib.colors.Colormap">Colormap</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Colours of the field panels: a colour family of <code>kd.viz.style.FIELD_COLORS</code>, <code>"sequential"</code>, <code>"diverging"</code>, or a matplotlib colormap or its name (see <code>kd.viz.style.field_scale</code>). None is KD's default family.</p>
           </div>
         </li>
     </ul>
@@ -3449,7 +3522,7 @@ that <code>preview</code> does not print.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Custom labels for each run. Falls back to <code>algorithm_name</code> from each result.</p>
+            <p>Custom labels for each run. Falls back to <code>algorithm_name</code> from each result, followed by "+ KD denoising" when the run searched a denoised copy.</p>
           </div>
         </li>
     </ul>

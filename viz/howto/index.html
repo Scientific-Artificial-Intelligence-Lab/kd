@@ -16,7 +16,7 @@
         <link rel="prev" href="../">
       
       
-        <link rel="next" href="../gallery/">
+        <link rel="next" href="../search-animation/">
       
       
         
@@ -62,6 +62,8 @@
       <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
     
       <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
+    
+      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=ff969221">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
@@ -1050,6 +1052,8 @@
       
         
       
+        
+      
     
     
     
@@ -1194,6 +1198,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../search-animation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Search animation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2800,6 +2832,8 @@
       
         
       
+        
+      
     
     
     
@@ -2850,6 +2884,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/coefficients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adjust the coefficients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -3126,6 +3188,12 @@
 <p>After <code>fit</code>, <code>model.report</code> renders the supported figures and a report. Individual
 plotting calls place a panel on an Axes supplied by the caller. Both use the data
 recorded during the fit, without additional recorder setup.</p>
+<div class="admonition note">
+<p class="admonition-title">KD version</p>
+<p>The code on this page runs with KD 0.11.0. The layout and the colors of the report
+are those of the next release: the report of KD 0.11.0 shows its figures one below
+another, and up to 40 terms in the figure of term presence.</p>
+</div>
 <h2 id="one-call">One call</h2>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">kd</span>
 
@@ -3180,7 +3248,7 @@ declared diagnostic panels:</p>
 </ul>
 <p>Skips, degradations and other notes from rendering go into <code>report.warnings</code>. The
 run above produced two:</p>
-<div class="highlight"><pre><span></span><code>Showing 40 of 86 terms; 46 omitted from this figure.
+<div class="highlight"><pre><span></span><code>Showing 20 of 86 terms; 66 omitted from this figure.
 Integration boundary on 'x': periodic.
 </code></pre></div>
 <p>The first line describes the term-presence figure, and the second the forward
@@ -3188,13 +3256,14 @@ integration behind the field comparison. A panel for which the run recorded no
 data is left out: this run took derivatives by finite difference and trained no
 surrogate network, so the report has no surrogate training curve.</p>
 <p>The numbers on this page come from a run with PyTorch 2.10; with other library
-versions the same seed can give a different search, and with it different term
-counts, panel values and file sizes.</p>
+versions or another number of CPU threads the same seed can give a different
+search, and with it different term counts, panel values and file sizes.</p>
 <p><code>report.report</code> points at an HTML report with every figure inlined as SVG, so it
-travels as a single file. Its equations are drawn as inline SVG, so they read
-without a network; when the browser is online, MathJax from a public CDN
-typesets them. The report this page's run writes is published here:
-<a href="../sga-kdv-report.html" rel="noopener" target="_blank">example report</a>, 16
+travels as a single file. The equation heads the page as text, and its picture
+<code>equation.svg</code> is a separate file. The equations of the page are drawn as inline
+SVG, so they read without a network; when the browser is online, MathJax from a
+public CDN typesets them. The report this page's run writes is published here:
+<a href="../sga-kdv-report.html" rel="noopener" target="_blank">example report</a>, 15
 figures in 1.5 MB. The <code>style=</code> argument of <code>VizEngine</code> takes extra
 matplotlib rcParams and merges them over KD's defaults. To put several runs side
 by side, call <code>viz.render_comparison(results, labels=[...])</code>: the convergence

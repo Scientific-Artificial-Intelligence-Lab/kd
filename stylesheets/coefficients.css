@@ -1,0 +1,134 @@
+/* The adjustable equation (javascripts/coefficients/). The equation is the control:
+   each coefficient stands over its own scale. Colours have one meaning on the whole
+   figure: data, equation, and the two signs of their difference. */
+.kd-adjust {
+  /* The roles and colour maps of KD's figures (kd.viz.style). */
+  --kd-adjust-observed: #139d96;
+  --kd-adjust-discovered: #c9583f;
+  --kd-adjust-ramp: #295494, #3673be, #4e96e2, #7db8f2, #b7d9f9, #f7f7f7, #fdc5ad, #f79476, #e4644a, #bf4335, #932b29;
+  --kd-adjust-difference-ramp: #684ab7, #8e6bdf, #b691fe, #d6c4ff, #f7f7f7, #dfcea1, #c9a451, #aa7c20, #7f5c25;
+  --kd-adjust-map-ramp: #f7f7f7, #cae1f7, #a1cbf2, #7cb3ea, #569be0, #3c83ce;
+  --kd-adjust-above: #dfcea1;
+  --kd-adjust-below: #d6c4ff;
+  --kd-adjust-ground: #ffffff;
+  --kd-adjust-ink: #0b0b0b;
+  --kd-adjust-ink-2: #52514e;
+  --kd-adjust-axis: #a5a49b;
+  --kd-adjust-grid: #e7e6df;
+  --kd-adjust-number: #b34a33;
+
+  container-type: inline-size;
+  margin: 1.2rem 0 2.6rem;
+  min-height: 46rem;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--md-default-fg-color);
+}
+[data-md-color-scheme="slate"] .kd-adjust {
+  --kd-adjust-above: #8a6f33;
+  --kd-adjust-below: #6a55a8;
+  --kd-adjust-ground: #1c1730;
+  --kd-adjust-ink: #0b0b0b;
+  --kd-adjust-ink-2: #b9b5c9;
+  --kd-adjust-axis: #7d7893;
+  --kd-adjust-grid: #342e4a;
+  --kd-adjust-number: #f08a70;
+}
+.kd-adjust button { font: inherit; color: inherit; cursor: pointer; }
+.kd-adjust :is(button, input, .kd-adjust__number):focus-visible { outline: 2px solid var(--kd-focus); outline-offset: 2px; }
+.md-typeset .kd-adjust figure { display: block; width: auto; max-width: none; margin: 0; text-align: left; }
+.md-typeset .kd-adjust figcaption { max-width: none; margin: 0; font-style: normal; }
+
+/* The two equations. */
+.kd-adjust__choice { display: inline-flex; border-bottom: 1px solid var(--kd-adjust-axis); }
+.kd-adjust__choice button { padding: .2em 1.1em .35em; margin-bottom: -1px; border-bottom: 3px solid transparent; font-weight: 500; color: var(--md-default-fg-color--light); }
+.kd-adjust__choice button:hover { color: var(--md-default-fg-color); }
+.kd-adjust__choice button[aria-pressed="true"] { color: var(--md-default-fg-color); border-bottom-color: currentcolor; }
+
+/* The equation, at the size of a title, with a scale under each coefficient. */
+.kd-adjust__law { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr); gap: 0 2.6rem; margin-top: 1.5rem; }
+.kd-adjust__lhs, .kd-adjust__line { font-size: 3rem; line-height: 1.25; white-space: nowrap; }
+.kd-adjust__law .katex { font-size: 1em; line-height: 1.25; }
+.kd-adjust__number { display: inline-block; font-family: KaTeX_Main, "Times New Roman", serif; color: var(--kd-adjust-number); cursor: ew-resize; touch-action: pan-y; user-select: none; background: linear-gradient(currentcolor, currentcolor) 0 92% / 100% 2px no-repeat; }
+.kd-adjust__number:hover { background-size: 100% 4px; }
+/* The first coefficient ends at 0.00, without a sign: its term does not move then. */
+.kd-adjust__term:nth-child(2) .kd-adjust__number { min-width: 2.56em; text-align: right; }
+.kd-adjust__symbol { margin-left: .22em; }
+.kd-adjust__scale { position: relative; height: 64px; margin-top: .4rem; }
+.kd-adjust__scale input { position: absolute; inset: 0 0 auto; width: 100%; height: 24px; margin: 0; z-index: 1; background: none; appearance: none; cursor: ew-resize; touch-action: pan-y; }
+.kd-adjust__scale input::-webkit-slider-runnable-track { height: 2px; background: var(--kd-adjust-ink-2); }
+.kd-adjust__scale input::-moz-range-track { height: 2px; background: var(--kd-adjust-ink-2); }
+.kd-adjust__scale input::-webkit-slider-thumb { width: 16px; height: 24px; margin-top: -11px; border: 0; border-radius: 3px; appearance: none; background: var(--kd-adjust-discovered); }
+.kd-adjust__scale input::-moz-range-thumb { width: 16px; height: 24px; border: 0; border-radius: 3px; background: var(--kd-adjust-discovered); }
+/* The middle of the 16 px mark runs from 8 px to the width less 8 px. */
+.kd-adjust__ticks { position: absolute; inset: 12px 8px 0; font-size: 13px; color: var(--md-default-fg-color--light); font-variant-numeric: tabular-nums; }
+.kd-adjust__tick, .kd-adjust__found { position: absolute; left: calc(100% * var(--at)); transform: translateX(-50%); }
+.kd-adjust__tick { top: 0; padding-top: 14px; line-height: 1.2; }
+.kd-adjust__tick::before { content: ""; position: absolute; top: 0; left: 50%; width: 1px; height: 9px; background: var(--kd-adjust-ink-2); }
+/* The recovered value: a mark under the scale, which is also the way back to it. */
+.md-typeset .kd-adjust__found { top: 33px; transform: translateX(-6px); padding-left: 17px; line-height: 1.2; white-space: nowrap; color: var(--md-default-fg-color--light); }
+.kd-adjust__found::before { content: ""; position: absolute; top: 3px; left: 0; border: 6px solid transparent; border-top-width: 0; border-bottom: 9px solid currentcolor; }
+.md-typeset .kd-adjust__found:hover { color: var(--md-default-fg-color); text-decoration: underline; }
+
+.kd-adjust__tries { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1.4rem; margin-top: 1.1rem; }
+.kd-adjust__buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
+.kd-adjust__buttons button, .kd-adjust__time button { padding: .22em .8em; border: 1px solid var(--kd-adjust-axis); border-radius: 4px; }
+.kd-adjust__buttons button:hover, .kd-adjust__time button:hover { border-color: currentcolor; }
+.md-typeset .kd-adjust__note { flex: 1 1 22rem; margin: 0; color: var(--md-default-fg-color--light); }
+
+/* Data, solution and difference on one time axis; the axis of x stands at the first. */
+.kd-adjust__fields { --axis: 34px; display: grid; grid-template-columns: calc((100% - 2.8rem - var(--axis)) / 3 + var(--axis)) minmax(0, 1fr) minmax(0, 1fr); gap: 1.4rem; margin-top: 1.7rem; }
+.kd-adjust__field { --gutter: 0; }
+.kd-adjust__field:first-child { --gutter: 34; }
+.kd-adjust__head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; min-height: 1.9rem; }
+.kd-adjust__field:first-child .kd-adjust__head, .kd-adjust__profile .kd-adjust__head { padding-left: 34px; }
+.md-typeset .kd-adjust__title { font-size: 16px; font-weight: 600; color: var(--md-default-fg-color); white-space: nowrap; }
+.kd-adjust__title::before { content: ""; display: inline-block; width: 22px; margin-right: .5em; vertical-align: .22em; }
+.kd-adjust__title:not([data-role] *)::before { display: none; }
+[data-role="observed"] .kd-adjust__title::before { height: 5px; background: var(--kd-adjust-observed); }
+[data-role="discovered"] .kd-adjust__title::before { height: 2px; vertical-align: .3em; background: var(--kd-adjust-discovered); }
+[data-role="difference"] .kd-adjust__title::before { height: 11px; vertical-align: -.05em; background: linear-gradient(90deg, var(--kd-adjust-below) 50%, var(--kd-adjust-above) 50%); }
+.kd-adjust__error { margin-left: .6em; font-variant-numeric: tabular-nums; }
+.kd-adjust__key { display: flex; align-items: center; gap: .4em; font-size: 13px; color: var(--md-default-fg-color--light); font-variant-numeric: tabular-nums; }
+.kd-adjust__ramp, .kd-adjust__difference-ramp { width: 52px; height: 9px; background: linear-gradient(90deg, var(--kd-adjust-ramp)); }
+.kd-adjust__difference-ramp { background: linear-gradient(90deg, var(--kd-adjust-difference-ramp)); }
+.kd-adjust canvas { display: block; width: 100%; }
+.kd-adjust__field canvas { height: 226px; cursor: col-resize; touch-action: pan-y; }
+
+.kd-adjust__lower { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1.4rem 2.4rem; margin-top: 1.4rem; }
+.kd-adjust__lower canvas { height: 250px; }
+.kd-adjust__time { display: flex; align-items: center; gap: .7rem; }
+.kd-adjust__time button { min-width: 5.2em; padding-block: .05em; }
+.kd-adjust__time input { width: 11rem; accent-color: var(--kd-adjust-ink-2); }
+.kd-adjust__map { position: relative; }
+.kd-adjust__map .kd-adjust__head { padding-left: 58px; }
+.kd-adjust__map canvas { cursor: crosshair; touch-action: none; }
+.kd-adjust__across, .kd-adjust__up { position: absolute; font-size: 15px; line-height: 22px; color: var(--md-default-fg-color); pointer-events: none; }
+.kd-adjust__across { left: calc(50% + 24px); bottom: -1px; transform: translateX(-50%); }
+.kd-adjust__up { right: calc(100% - 52px); bottom: 124px; }
+
+@container (max-width: 860px) {
+  .kd-adjust__law { gap: 0 1.6rem; }
+  .kd-adjust__lhs, .kd-adjust__line { font-size: 2.1rem; }
+  .kd-adjust__lower { grid-template-columns: minmax(0, 1fr); }
+}
+/* On a phone the three pictures follow the scales directly, so that both are on the
+   screen during a drag; the prepared settings come after them. */
+@container (max-width: 620px) {
+  .kd-adjust__body { display: flex; flex-direction: column; }
+  .kd-adjust__tries { order: 1; }
+  .kd-adjust__lower { order: 2; }
+  .kd-adjust__law { grid-template-columns: minmax(0, 1fr); gap: .1rem; margin-top: .7rem; }
+  .kd-adjust__lhs, .kd-adjust__line { font-size: 1.7rem; }
+  .kd-adjust__scale { margin-top: .1rem; }
+  .kd-adjust__fields { grid-template-columns: minmax(0, 1fr); gap: .3rem; margin-top: .5rem; }
+  .kd-adjust__field { --gutter: 34; }
+  .kd-adjust__field .kd-adjust__head { padding-left: 34px; min-height: 1.5rem; }
+  .kd-adjust__field canvas { height: 118px; }
+  .kd-adjust__ramp, .kd-adjust__difference-ramp { width: 34px; }
+  .kd-adjust__profile .kd-adjust__head { flex-wrap: wrap; gap: .3rem 1rem; }
+  .kd-adjust__time input { width: 9rem; }
+}
+/* The page has the full width; the navigation of the section is in the header. */
+body:has(.kd-adjust) .md-content { width: 100%; max-width: 64rem; margin-inline: auto; }
+.md-typeset:has(.kd-adjust) > :is(p, .highlight, .language-python) { max-width: 42rem; }

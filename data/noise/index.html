@@ -63,6 +63,8 @@
     
       <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
+      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=ff969221">
+    
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
@@ -991,6 +993,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Automatic denoising">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-method-alone-and-with-denoising" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A method alone and with denoising
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
     </ul>
@@ -1141,6 +1160,8 @@
       
         
       
+        
+      
     
     
     
@@ -1208,6 +1229,34 @@
     
   
     Figure generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../viz/search-animation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Search animation
   
 
     
@@ -2822,6 +2871,8 @@
       
         
       
+        
+      
     
     
     
@@ -2872,6 +2923,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/coefficients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adjust the coefficients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -3143,6 +3222,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Automatic denoising">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#a-method-alone-and-with-denoising" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A method alone and with denoising
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3466,6 +3562,15 @@ algorithm; <code>Model.train_surrogate</code> trains on the same smoothed data, 
 data unchanged. <code>kd.data.savgol_smooth(dataset, w)</code> returns the smoothed copy as a new dataset, so
 its effect can be inspected with <code>kd.preview_report</code> before a fit.</p>
 <p>With <code>denoise=False</code> none of the default searches returned the right equation at 1, 5 or 10 % noise.</p>
+<h3 id="a-method-alone-and-with-denoising">A method alone and with denoising</h3>
+<p>With the default settings, a result on noisy grid data is the result of two steps, KD's denoising and
+the search method. With <code>denoise=False</code> it is the result of the method alone. When you compare a method
+in KD with other methods on noisy data, pass <code>denoise=False</code> so that each of them reads the same data,
+or give all of them the copy that <code>kd.denoise(dataset).dataset</code> returns, and report which data they read.</p>
+<p>KD 0.10.0 and earlier releases have no automatic denoising, so their results on noisy data are results
+of the method alone. KD 0.11.0 also changed other default settings, which <code>denoise=False</code> does not
+restore. To repeat a result of an earlier release, install that release, for example with
+<code>python -m pip install "sail-kd==0.10.0"</code>.</p>
 
 
 

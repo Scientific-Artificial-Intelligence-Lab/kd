@@ -63,6 +63,8 @@
     
       <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
     
+      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=ff969221">
+    
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
@@ -1046,6 +1048,8 @@
       
         
       
+        
+      
     
     
     
@@ -1113,6 +1117,34 @@
     
   
     Figure generation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../viz/search-animation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Search animation
   
 
     
@@ -3007,6 +3039,8 @@
       
         
       
+        
+      
     
     
     
@@ -3057,6 +3091,34 @@
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../gallery/coefficients/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Adjust the coefficients
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
               
             
               
@@ -3556,6 +3618,10 @@ including each algorithm's panels, are listed under
 <a href="../../viz/">Visualization</a>.</p>
 <p>These names are imported from the subpackage rather than the package root:
 <code>from kd.viz.plots import plot_convergence, plot_parity</code>.</p>
+<p>In KD 0.11.0, only <code>plot_field_comparison</code>, <code>plot_field_animation</code> and
+<code>save_field_animation</code> have the argument <code>field_cmap</code>, with the values
+<code>"sequential"</code> and <code>"diverging"</code>. The other values and functions follow in the next
+release.</p>
 <div class="kd-api">
 <table>
 <thead>
@@ -3673,6 +3739,7 @@ including each algorithm's panels, are listed under
     <span class="o">*</span><span class="p">,</span>
     <span class="n">field</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">style</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
@@ -3687,7 +3754,7 @@ including each algorithm's panels, are listed under
               <code><span title="ValueError">ValueError</span></code>
             –
           <div class="doc-md-description">
-            <p>for a layout this function does not draw (named in the message), for <code>ax</code> given with the snapshot row, and for steady data with several fields and no <code>field</code>.</p>
+            <p>for a layout this function does not draw (named in the message), for <code>ax</code> given with the snapshot row, for steady data with several fields and no <code>field</code>, and for an unknown <code>field_cmap</code>.</p>
           </div>
         </li>
     </ul>
@@ -3715,7 +3782,7 @@ including each algorithm's panels, are listed under
     <span class="n">integration_result</span><span class="p">:</span> <span class="n"><span title="kd.core.integrator.IntegrationResult">IntegrationResult</span></span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">style</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="kd.viz.plots._field_panels.FieldCmap">FieldCmap</span></span> <span class="o">=</span> <span class="s2">"sequential"</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="tuple">tuple</span></span><span class="p">[</span><span class="n"><span title="matplotlib.figure.Figure">Figure</span></span><span class="p">,</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]]</span>
 </code></pre></div>
 
@@ -3732,7 +3799,7 @@ including each algorithm's panels, are listed under
 2D spatial: 2xN heatmap (3 selected time steps)</p>
 <p>Without a predicted field the discovered panel shows the reason as text.
 The observed and discovered panels share one scale and one colorbar; the
-Residual panels share their own symmetric scale on the kd diverging map.
+Residual panels share their own symmetric scale and colours.
 A panel the shared scale clips carries a muted line under it with its
 actual range.</p>
 
@@ -3772,12 +3839,12 @@ actual range.</p>
         </li>
         <li class="doc-section-item field-body">
             <b><code>field_cmap</code></b>
-              (<code><span title="kd.viz.plots._field_panels.FieldCmap">FieldCmap</span></code>, default:
-                  <code>&#39;sequential&#39;</code>
+              (<code><span title="str">str</span> | <span title="matplotlib.colors.Colormap">Colormap</span> | None</code>, default:
+                  <code>None</code>
 )
           –
           <div class="doc-md-description">
-            <p><code>"sequential"</code> (viridis) for the observed and discovered panels, or <code>"diverging"</code> (the kd diverging map, symmetric about zero) for two-phase fields.</p>
+            <p>Colours of the observed and discovered panels: a colour family of <code>kd.viz.style.FIELD_COLORS</code>, <code>"sequential"</code>, <code>"diverging"</code>, or a matplotlib colormap or its name (see <code>kd.viz.style.field_scale</code>). None is KD's default family.</p>
           </div>
         </li>
     </ul>
@@ -3818,6 +3885,7 @@ actual range.</p>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">style</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">n_slices</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">3</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="tuple">tuple</span></span><span class="p">[</span><span class="n"><span title="matplotlib.figure.Figure">Figure</span></span><span class="p">,</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]]</span>
 </code></pre></div>
 
@@ -3867,6 +3935,16 @@ actual range.</p>
           –
           <div class="doc-md-description">
             <p>Number of time slices to display.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>field_cmap</code></b>
+              (<code><span title="str">str</span> | <span title="matplotlib.colors.Colormap">Colormap</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Colours of the heatmaps (two spatial axes): a colour family of <code>kd.viz.style.FIELD_COLORS</code>, <code>"sequential"</code>, <code>"diverging"</code>, or a matplotlib colormap or its name (see <code>kd.viz.style.field_scale</code>). None is KD's default family.</p>
           </div>
         </li>
     </ul>
@@ -4094,6 +4172,7 @@ actual range.</p>
       dataclass
    (kd.data.schema.PDEDataset)" href="../data/#kd.PDEDataset">PDEDataset</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">infer_grid</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="tuple">tuple</span></span><span class="p">[</span><span class="n"><span title="matplotlib.figure.Figure">Figure</span></span><span class="p">,</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]]</span>
 </code></pre></div>
 
@@ -4164,6 +4243,16 @@ actual range.</p>
           –
           <div class="doc-md-description">
             <p>When <code>field_shape</code> is omitted, whether to guess a square grid from the sample count. Pass <code>False</code> for data with no grid (SCATTERED) so the panels degrade to the 1D line fallback instead of fabricating a square heatmap.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>field_cmap</code></b>
+              (<code><span title="str">str</span> | <span title="matplotlib.colors.Colormap">Colormap</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Colours of the True and Predicted panels: a colour family of <code>kd.viz.style.FIELD_COLORS</code>, <code>"sequential"</code>, <code>"diverging"</code>, or a matplotlib colormap or its name (see <code>kd.viz.style.field_scale</code>). None is KD's default family.</p>
           </div>
         </li>
     </ul>
@@ -4516,7 +4605,7 @@ actual range.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Custom labels for each run. Falls back to algorithm_name.</p>
+            <p>Custom labels for each run. Falls back to algorithm_name, marked when the run searched a denoised copy.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -5050,7 +5139,7 @@ actual range.</p>
     <span class="n">style</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">max_frames</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">24</span><span class="p">,</span>
     <span class="n">fps</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">8</span><span class="p">,</span>
-    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="kd.viz.plots._field_panels.FieldCmap">FieldCmap</span></span> <span class="o">=</span> <span class="s2">"sequential"</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">difference</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="tuple">tuple</span></span><span class="p">[</span><span class="n"><span title="matplotlib.animation.FuncAnimation">FuncAnimation</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]]</span>
 </code></pre></div>
@@ -5084,7 +5173,7 @@ actual range.</p>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">fps</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">8</span><span class="p">,</span>
     <span class="n">max_frames</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">24</span><span class="p">,</span>
-    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="kd.viz.plots._field_panels.FieldCmap">FieldCmap</span></span> <span class="o">=</span> <span class="s2">"sequential"</span><span class="p">,</span>
+    <span class="n">field_cmap</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="matplotlib.colors.Colormap">Colormap</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">difference</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
 </code></pre></div>
