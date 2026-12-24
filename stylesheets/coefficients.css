@@ -4,7 +4,9 @@
 .kd-adjust {
   /* The roles and colour maps of KD's figures (kd.viz.style). */
   --kd-adjust-observed: #139d96;
-  --kd-adjust-discovered: #c9583f;
+  --kd-adjust-discovered: #553b91;
+  /* The point in the error map, which has the same light colours in both schemes. */
+  --kd-adjust-point: #553b91;
   --kd-adjust-ramp: #295494, #3673be, #4e96e2, #7db8f2, #b7d9f9, #f7f7f7, #fdc5ad, #f79476, #e4644a, #bf4335, #932b29;
   --kd-adjust-difference-ramp: #684ab7, #8e6bdf, #b691fe, #d6c4ff, #f7f7f7, #dfcea1, #c9a451, #aa7c20, #7f5c25;
   --kd-adjust-map-ramp: #f7f7f7, #cae1f7, #a1cbf2, #7cb3ea, #569be0, #3c83ce;
@@ -15,7 +17,6 @@
   --kd-adjust-ink-2: #52514e;
   --kd-adjust-axis: #a5a49b;
   --kd-adjust-grid: #e7e6df;
-  --kd-adjust-number: #b34a33;
 
   container-type: inline-size;
   margin: 1.2rem 0 2.6rem;
@@ -25,6 +26,7 @@
   color: var(--md-default-fg-color);
 }
 [data-md-color-scheme="slate"] .kd-adjust {
+  --kd-adjust-discovered: #c3b1f9;
   --kd-adjust-above: #8a6f33;
   --kd-adjust-below: #6a55a8;
   --kd-adjust-ground: #1c1730;
@@ -32,7 +34,6 @@
   --kd-adjust-ink-2: #b9b5c9;
   --kd-adjust-axis: #7d7893;
   --kd-adjust-grid: #342e4a;
-  --kd-adjust-number: #f08a70;
 }
 .kd-adjust button { font: inherit; color: inherit; cursor: pointer; }
 .kd-adjust :is(button, input, .kd-adjust__number):focus-visible { outline: 2px solid var(--kd-focus); outline-offset: 2px; }
@@ -49,7 +50,7 @@
 .kd-adjust__law { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr); gap: 0 2.6rem; margin-top: 1.5rem; }
 .kd-adjust__lhs, .kd-adjust__line { font-size: 3rem; line-height: 1.25; white-space: nowrap; }
 .kd-adjust__law .katex { font-size: 1em; line-height: 1.25; }
-.kd-adjust__number { display: inline-block; font-family: KaTeX_Main, "Times New Roman", serif; color: var(--kd-adjust-number); cursor: ew-resize; touch-action: pan-y; user-select: none; background: linear-gradient(currentcolor, currentcolor) 0 92% / 100% 2px no-repeat; }
+.kd-adjust__number { display: inline-block; font-family: KaTeX_Main, "Times New Roman", serif; color: var(--kd-adjust-discovered); cursor: ew-resize; touch-action: pan-y; user-select: none; background: linear-gradient(currentcolor, currentcolor) 0 92% / 100% 2px no-repeat; }
 .kd-adjust__number:hover { background-size: 100% 4px; }
 /* The first coefficient ends at 0.00, without a sign: its term does not move then. */
 .kd-adjust__term:nth-child(2) .kd-adjust__number { min-width: 2.56em; text-align: right; }

@@ -61,9 +61,9 @@
     
       <link rel="stylesheet" href="../../stylesheets/site-layout.css?v=e3c5bd8d">
     
-      <link rel="stylesheet" href="../../stylesheets/view3d.css?v=74ae709e">
+      <link rel="stylesheet" href="../../stylesheets/view3d.css?v=0e8fdaa6">
     
-      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=ff969221">
+      <link rel="stylesheet" href="../../stylesheets/coefficients.css?v=0d4f560f">
     
       <link rel="stylesheet" href="../../javascripts/katex/katex.min.css">
     
@@ -3229,9 +3229,9 @@
 
 
 <h1 id="search-animation">Search animation</h1>
-<p><code>model.save_search_animation</code> replays a finished search as a movie. Each time the
-search found a better equation, the movie shows that equation and draws its solution
-beside the data.</p>
+<p><code>model.save_search_animation</code> replays a finished search as a movie. The upper part
+of the picture shows candidates of the search, generation by generation. The lower
+part shows the resulting equation and its solution beside the data.</p>
 <div class="admonition note">
 <p class="admonition-title">KD version</p>
 <p><code>save_search_animation</code> will be part of the next release. KD 0.11.0, the current
@@ -3241,7 +3241,7 @@ release, does not have it.</p>
   <video controls autoplay loop muted playsinline preload="metadata" poster="../assets/search-kdv-poster.png" style="display:block;width:100%;height:auto;border-radius:.4rem">
     <source src="../assets/search-kdv.mp4" type="video/mp4">
   </video>
-  <figcaption>DISCOVER at its default settings on the KdV dataset that ships with KD, seed 1. Generation 14 finds the transport term and the third derivative together, and the solution then follows the three wave crests. Generation 38 drops a second-derivative term with a coefficient near 10<sup>−6</sup>.</figcaption>
+  <figcaption>DISCOVER at its default settings on the KdV dataset that ships with KD, seed 1. Above, candidates of the first 38 generations, then the equation that generation 39 found. Below, the same equation with its solution, beside the equation that generated the data.</figcaption>
 </figure>
 
 <h2 id="one-call">One call</h2>
@@ -3257,7 +3257,7 @@ of the same movie is smaller and has playback controls; writing it requires
 <a href="https://ffmpeg.org/">FFmpeg</a>. Both are 1280 × 720 pixels, the shape of a
 16:9 slide, and can be inserted into PowerPoint, Keynote or Google Slides as a
 picture or a video.</p>
-<p>The call returns a list of notes, for example which equations have no solution.
+<p>The call returns a list of notes, for example that the solution stops early.
 Its arguments set the length of the movie, the frames per second and the colors of
 the fields; they are listed under <a href="../../api/model/"><code>kd.Model</code></a>.</p>
 <p>For a result that was saved earlier, the same function takes the result and its
@@ -3269,30 +3269,33 @@ dataset:</p>
 </code></pre></div>
 <h2 id="picture-contents">Picture contents</h2>
 <ul>
-<li><strong>Equation.</strong> The best equation so far. When a better one replaces it, the terms
-  that both share move to their new position, the others fade out, and new terms
-  appear in red.</li>
-<li><strong>Fields.</strong> The observed field on the left and the solution of the equation on
-  the right, on one color scale. The solution is uncovered along the time axis, and
-  a black line marks the same time in the observed field.</li>
+<li><strong>Search.</strong> One candidate at a time in grey, from the first generation to the one
+  that found the resulting equation. The dots stand for the generations of the
+  search. A long search is sampled at regular intervals, and long equations are left
+  out.</li>
+<li><strong>Result.</strong> The equation that the run returned, <code>model.result_.equation</code>. If the
+  dataset has a reference equation, it stands on the right, solved for the same time
+  derivative.</li>
+<li><strong>Fields.</strong> The observed field on the left and the solution of the resulting
+  equation on the right, on one color scale. Near the end of the movie the solution
+  is uncovered along the time axis, and a black line marks the same time in the
+  observed field.</li>
 <li><strong>Profile.</strong> The observed and the computed values along <em>x</em> at the time of the
   black line. The strip on its value axis repeats the colors of the fields.</li>
-<li><strong>Scores.</strong> The best score up to each generation as a line, and the scores of the
-  best equations of every generation as grey dots.</li>
 </ul>
-<p>The movie ends on the equation that the run returned,
-<code>model.result_.equation</code>, and holds it for a few seconds.</p>
+<p>An equation counts as found in the generation from which on the best equation of the
+search has its terms. If the search ended on an equation with other terms than the
+run returned, the movie names only the number of generations.</p>
 <h2 id="equations-and-solutions">Equations and solutions</h2>
 <p>A search records the terms of its candidates and their scores. The coefficients of
-the earlier equations are therefore fitted again for the movie, by least squares
-on the same data with finite-difference derivatives. The last equation keeps the
-coefficients of the run.</p>
-<p>Each solution starts from the first profile of the data and is computed with the
-integrator that the <a href="../howto/">report</a> uses for its field comparison. An early
-equation can be unstable: its solution then grows without bound or oscillates
-between neighboring grid points. The movie draws such a solution up to that time
-and names the time in the panel title. If no solution can be computed, the panel
-stays empty and the movie continues with the next equation.</p>
+the candidates are therefore fitted again for the movie, by least squares on the same
+data with finite-difference derivatives, and rounded to two significant digits. The
+result keeps the coefficients of the run.</p>
+<p>The solution starts from the first profile of the data and is computed with the
+integrator that the <a href="../howto/">report</a> uses for its field comparison. An unstable
+equation has a solution that grows without bound or oscillates between neighboring
+grid points. The movie draws such a solution up to that time and names the time in the
+panel title. If no solution can be computed, the panel stays empty.</p>
 <h2 id="supported-runs">Supported runs</h2>
 <p>The function covers SGA-PDE, DLGA-PDE, DISCOVER, EqGPT and LLM4ED, which record their best
 candidates in every generation, on grid data with one spatial axis and an equation

@@ -3,7 +3,7 @@
 .kd-view {
   /* The roles of KD's figures (kd.viz.style): observed, discovered, context. */
   --kd-view-observed: #139d96;
-  --kd-view-discovered: #c9583f;
+  --kd-view-discovered: #553b91;
   --kd-view-context: #898781;
   --kd-view-ground: #ffffff;
   --kd-view-ink: #0b0b0b;
@@ -12,6 +12,7 @@
   --kd-view-grid: #e7e6df;
 }
 [data-md-color-scheme="slate"] .kd-view {
+  --kd-view-discovered: #c3b1f9;
   --kd-view-ground: #1c1730;
   --kd-view-ink: #f0eef7;
   --kd-view-ink-2: #b9b5c9;

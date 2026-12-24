@@ -294,7 +294,7 @@ class Page {
     const read = (name) => style.getPropertyValue(`--kd-adjust-${name}`).trim();
     const stops = (name) => read(name).match(/#[0-9a-f]{6}/gi);
     this.colors = Object.fromEntries(
-      ["observed", "discovered", "ink", "ink-2", "axis", "grid", "ground", "above", "below"].map(
+      ["observed", "discovered", "point", "ink", "ink-2", "axis", "grid", "ground", "above", "below"].map(
         (name) => [name, read(name)],
       ),
     );
@@ -673,7 +673,7 @@ class Page {
     context.strokeStyle = "#ffffff";
     context.stroke();
     context.lineWidth = 2.5;
-    context.strokeStyle = colors.discovered;
+    context.strokeStyle = colors.point;
     context.stroke();
 
     context.fillStyle = colors["ink-2"];
